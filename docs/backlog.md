@@ -33,3 +33,10 @@ dropped.
   newest dated build, so any check on `harness/device-checks.js` can run a scratch or other
   non-dated build with no code of its own, the way `--keep` and `--tempo` work. One project already
   added such a flag to its own check runner, which doesn't use `harness/device-checks.js`.
+- **A wait after a drag after a click's release, before the helper ends.** `clickDrag` in
+  `harness/device-ui.swift` (ADR-0022) posts the click's release with no wait after it. Stop, an
+  ending signal, or a window over the drag's point right after the release ends the helper within
+  milliseconds, and a mouse event posted as the last thing a program does is lost
+  (`harness/live-notes.md`), so the button may be left held. The timed double-click waits 100 ms
+  in that case (`afterFirstRelease`). Give `clickDrag` the same wait, and add a `pointer-guards.js`
+  case where Stop comes at the pointer move after the click.
