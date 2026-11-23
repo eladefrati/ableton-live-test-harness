@@ -156,6 +156,19 @@ projects whose checks it runs beside it.
   - `ui.press(name)` or `ui.press(tabName, item)` clicks. With `{ double: true }` or
     `{ shift: true }` after them, it double-clicks or Shift-clicks (ADR-0019). Stop between a
     double-click's clicks ends it with the first made, its error saying `done`.
+  - `ui.press(name, {double: {ms, right, up, clicks}})` (with `item` too for a tab) is a
+    double-click whose second press comes `ms` after the first release (a whole number, 1 to
+    2000), `right` and `up` points from the first press (fractions allowed, at most 20 either
+    way, 0 if not given), and carries click count `clicks` (1 or 2, 2 if not given)
+    (ADR-0023). It is for a view that tells a double-click by its own reading of time and
+    distance. The Info View is checked over the control only, and both points are checked
+    topmost before the first click. It resolves with `{gapMs, clicks}`, the time the helper
+    measured from the release to the press and the count; a check that rests on that time
+    asserts on it. The first click holds the button 70 ms, so from press to press is about
+    70 ms more. The harness doesn't model the count macOS would give a person's press at
+    that time and distance. Stop between the clicks ends it with the first made, its error
+    saying `done`. A window over the second point after the first click refuses the second
+    press; that error has no `done`, and says that the first click had happened.
   - `ui.drag(name, {up, right})` turns a control by dragging it that many whole points with
     the button down, in one move (ADR-0013). A fraction of a point throws `DeviceUiError`.
     Auto Filter's knobs turn one of their 126 steps per point up. A Max for Live number box
@@ -211,7 +224,7 @@ projects whose checks it runs beside it.
   window if it isn't open, through Accessibility, with no pointer. It resolves with an object
   with these methods:
 
-  - `press(name)` clicks a control.
+  - `press(name)` clicks a control. A double-click or a Shift-click throws.
   - `drag(name, {up, right})` turns a control (ADR-0013). Plug-in windows are mainly what
     dragging is for, as Live's own devices are set over OSC. It makes one move only, and a
     held drag throws.

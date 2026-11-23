@@ -157,6 +157,17 @@ were measured on an Intel Mac, unless an entry says otherwise.
   unless it is whole ms from 1 to 2000. After the click, a window over the drag's point,
   a notification's cover included, refuses the drag at once, saying that the click had
   happened.
+- A timed double-click (ADR-0023) runs in Live's window after the Info View's check. On Auto
+  Filter's Frequency, timed double-clicks at 120 ms 1.5 points right, 300 ms, 1500 ms with
+  click count 1, and 40 ms 2 points up changed none of its parameters, and the helper
+  measured 120.3, 301.1, 1502.2 and 40.3 ms from the first release to the second press (Live
+  12.4.25b2, macOS 26, Intel). A Max `[v8ui]` in a device got `ondblclick`, which Max sends
+  only after both presses, at 300 ms, and at 320 ms with click count 1. It got none at 320 ms
+  with click count 2, nor at any gap from 340 to 2000 ms with either count, so the count
+  didn't decide it (the same Live, Mac and display). A window of
+  the check's own received the second press 1.5 points from the first on a display at 2x,
+  where that is 3 pixels; at 1x it is not measured. It received the click count posted, 1 at
+  40 ms and 2 at 1500 ms, not the one macOS gives a person's press then.
 - `device-ui.swift` holds `SIGINT`, `SIGQUIT`, `SIGTERM`, and `SIGHUP` back while the button
   is down. It posts the button up where the pointer is, then dies by that signal. After
   `SIGQUIT` it exits with status 131 instead, as macOS writes a crash report for a process
