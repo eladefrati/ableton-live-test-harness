@@ -19,11 +19,16 @@
 //                                     resolution: <x> <y> <w> <h> in points of an image that
 //                                     is <width> points wide, as a window's capture is
 //   device-ui hover <window> <x> <y>  moves the pointer to a point on the screen, in points
-//   device-ui click <window> <x> <y> [double | shift]
+//   device-ui click <window> <x> <y> [double [<ms> <dx> <dy> <clicks>] | shift]
 //                                     moves the pointer there, presses and releases; with
 //                                     double, presses and releases again 0.1 s later, as a
 //                                     double-click; with shift, holds Shift down through the
-//                                     click (ADR-0019)
+//                                     click (ADR-0019); with double <ms> <dx> <dy> <clicks>,
+//                                     presses again <ms> after the first release, <dx>, <dy>
+//                                     points from the first press, the second press and
+//                                     release carrying click count <clicks>, and prints
+//                                     {"gapMs", "clicks"}: the time from the release to the
+//                                     press as posted, and that count (ADR-0023)
 //   device-ui click-editor <title> <x> <y> <w> <h>
 //                                     clicks the point <x> <y> of the plug-in window's editor,
 //                                     in points from its top left, if the editor is <w> x <h>
@@ -50,8 +55,12 @@
 // and its hold is whole ms from 1 to MAX_HOLD_MS. click-drag refuses as a click and a drag do,
 // both points checked before the click, and unless its wait is whole ms from 1 to MAX_HOLD_MS;
 // after the click it checks only that <window> is still topmost at the drag's point, and
-// doesn't wait out a notification's banner. Exits 1 with the reason on stderr if anything
-// fails, saying so if click-drag's click had happened.
+// doesn't wait out a notification's banner. A timed double-click refuses as a click does,
+// both of its points checked before the first click, and unless its wait is whole ms from 1 to
+// MAX_GAP_MS, its offset at most MAX_DOUBLE_OFFSET points either way and its click count 1 or
+// 2; after the first click it checks only that <window> is still topmost at the second point.
+// Exits 1 with the reason on stderr if anything fails, saying so if click-drag's click, or a
+// timed double-click's first click, had happened.
 //
 // Once the run is stopped (ADR-0012), hover, click and drag post nothing but the release of a
 // button this helper holds, and exit 3 saying so. The run counts as stopped unless the helper
@@ -64,7 +73,7 @@
 // saying that too; so does a double-click stopped after its first click, which happened, and a
 // held drag stopped during its hold, which releases the button at once, its first move
 // having happened (ADR-0021), and a click-drag stopped after its click, which posts nothing
-// more (ADR-0022). A
+// more (ADR-0022), and a timed double-click stopped after its first click (ADR-0023). A
 // helper that fails, or is sent SIGINT, SIGQUIT, SIGTERM or SIGHUP, while it holds the button
 // or Shift releases them before it ends: by that signal, or with status 131 after SIGQUIT.
 
@@ -135,10 +144,14 @@ var signalled: sig_atomic_t = 0
 // Where click-drag's click was, once it had happened (ADR-0022), for the helper to say so
 // however it ends.
 var clickedAt: CGPoint? = nil
+// Where a timed double-click's first click was, once it had happened (ADR-0023), likewise.
+var firstClickAt: CGPoint? = nil
 
 func fail(_ message: String) -> Never {
     release()
-    let clicked = clickedAt.map { " (the click at \($0.x), \($0.y) had happened)" } ?? ""
+    afterFirstRelease()
+    let clicked = clickedAt.map { " (the click at \($0.x), \($0.y) had happened)" }
+        ?? firstClickAt.map { " (the first click of the double-click at \($0.x), \($0.y) had happened)" } ?? ""
     FileHandle.standardError.write(Data((message + clicked + "\n").utf8))
     exit(1)
 }
@@ -471,6 +484,7 @@ func holdBackSignals() {
 func obeySignal() {
     guard signalled != 0 else { return }
     release()
+    afterFirstRelease()
     if signalled == SIGQUIT { exit(128 + SIGQUIT) }
     signal(signalled, SIG_DFL)
     raise(signalled)
@@ -481,6 +495,8 @@ func obeySignal() {
 func halt(_ why: String) -> Never {
     // After click-drag's click, which had happened (ADR-0022).
     if clickedAt != nil { stoppedAfterClick(why) }
+    // After a timed double-click's first click, which had happened (ADR-0023).
+    if firstClickAt != nil { stoppedAfterFirstClick(why) }
     let released = release()
     obeySignal()
     let did = released.map { "released the button at \($0.x), \($0.y)" } ?? "held no button"
@@ -684,6 +700,68 @@ func press(_ point: CGPoint, double: Bool = false) {
     complete("double-click", at: point)
 }
 
+// How far a timed double-click's second press may be from its first, either way, in points
+// (ADR-0023).
+let MAX_DOUBLE_OFFSET = 20.0
+
+// Refuses a timed double-click, before any event is posted, unless its wait is whole ms from 1
+// to MAX_GAP_MS, its offset at most MAX_DOUBLE_OFFSET points either way, and its click count 1
+// or 2.
+func requireDouble(_ ms: Double, _ offset: CGVector, _ clicks: Double) {
+    guard ms == ms.rounded(), ms >= 1, ms <= MAX_GAP_MS
+    else { fail("A double-click's second press comes whole ms after the first release, from 1 to \(Int(MAX_GAP_MS)), not \(ms)") }
+    guard offset.dx.isFinite, offset.dy.isFinite, abs(offset.dx) <= MAX_DOUBLE_OFFSET, abs(offset.dy) <= MAX_DOUBLE_OFFSET
+    else { fail("A double-click's second press is at most \(Int(MAX_DOUBLE_OFFSET)) points from its first either way, not \(offset.dx), \(offset.dy)") }
+    guard clicks == 1 || clicks == 2 else { fail("A double-click's second press carries click count 1 or 2, not \(clicks)") }
+}
+
+// A timed double-click posts its first release with no wait after it (timedDouble). A helper
+// that ends soon after that release, with no button-up of its own to wait after, waits here
+// first, since a mouse event posted as the last thing a program does is lost (live-notes.md).
+func afterFirstRelease() {
+    if firstClickAt != nil { usleep(100_000) }
+}
+
+// Ends a timed double-click that Stop caught after its first click, before its second press:
+// the button released where the pointer is if the second press was posted, and nothing more.
+// The helper exits as a gesture that had happened, as ADR-0019's double-click does. An ending
+// signal held back ends the helper by that signal instead (obeySignal), after the same release.
+func stoppedAfterFirstClick(_ why: String) -> Never {
+    let released = release()
+    obeySignal()
+    afterFirstRelease()
+    let first = firstClickAt ?? .zero
+    let did = released.map { ", and the helper released the button at \($0.x), \($0.y)" } ?? ""
+    FileHandle.standardError.write(Data("\(why)\(did), after the first click of the double-click at \(first.x), \(first.y): that click had happened\n".utf8))
+    exit(HAPPENED_STATUS)
+}
+
+// A double-click whose second press comes `gapMs` after the first release, or as soon after as
+// the helper can, at `second`, carrying click count `clicks` (ADR-0023). Between them: a pointer
+// move to `second` if it isn't the first point, and the check that the window is still topmost
+// there. Prints the time measured from the release to the press, and the click count.
+func timedDouble(_ id: Int, _ point: CGPoint, second: CGPoint, gapMs: Double, clicks: Int64) {
+    post(.leftMouseDown, point)
+    usleep(70_000)
+    // The release without buttonUp's wait, which would eat into the gap; the second click's
+    // events that follow keep it from being the helper's last, and a helper that ends before
+    // them waits first (afterFirstRelease).
+    guard let up = held else { fail("The first click's button isn't held") }
+    up.location = point
+    up.post(tap: .cghidEventTap)
+    held = nil
+    let released = DispatchTime.now().uptimeNanoseconds
+    firstClickAt = point
+    if second != point { post(.mouseMoved, second, onStop: stoppedAfterFirstClick) }
+    requireOnTopNow(id, second)
+    waitUntil(released + UInt64(gapMs * 1_000_000), onStop: stoppedAfterFirstClick)
+    let pressed = DispatchTime.now().uptimeNanoseconds
+    post(.leftMouseDown, second, clicks: clicks, onStop: stoppedAfterFirstClick)
+    usleep(70_000)
+    complete("double-click", at: second)
+    printJSON(["gapMs": Double(pressed - released) / 1_000_000, "clicks": clicks])
+}
+
 // Within this of a size counts as that size, since Accessibility reports whole points.
 let SIZE_TOLERANCE = 0.5
 
@@ -744,6 +822,18 @@ case "hover":
     requireUnlocked()
     requireOnTop(id, point)
     hover(point)
+case "click" where arguments.count > 6:
+    let numbers = arguments.dropFirst(6).compactMap { Double($0) }
+    guard arguments.count == 10, arguments[5] == "double", let id = Int(arguments[2]), let x = Double(arguments[3]), let y = Double(arguments[4]), numbers.count == 4
+    else { fail("usage: device-ui click <window> <x> <y> [double [<ms> <dx> <dy> <clicks>] | shift]") }
+    let offset = CGVector(dx: numbers[1], dy: numbers[2])
+    requireDouble(numbers[0], offset, numbers[3])
+    let point = CGPoint(x: x, y: y)
+    let second = CGPoint(x: x + offset.dx, y: y + offset.dy)
+    requireUnlocked()
+    requireOnTop(id, second)
+    aim(id, point)
+    timedDouble(id, point, second: second, gapMs: numbers[0], clicks: Int64(numbers[3]))
 case "click":
     let (id, point) = pointer(gestures: ["double", "shift"])
     let gesture = arguments.count == 6 ? arguments[5] : ""
@@ -814,7 +904,7 @@ case "click-drag":
     aim(id, click)
     clickDrag(id, click: click, gapMs: numbers[2], point, by: delta, hold: hold)
 default:
-    fail("usage: device-ui window | windows | device <title> | text <png> | crop <png> <width> <x> <y> <w> <h> <out> | hover <window> <x> <y> | click <window> <x> <y> [double | shift] | "
+    fail("usage: device-ui window | windows | device <title> | text <png> | crop <png> <width> <x> <y> <w> <h> <out> | hover <window> <x> <y> | click <window> <x> <y> [double [<ms> <dx> <dy> <clicks>] | shift] | "
         + "plugin-window state|open|close <device> | plugin-editor <title> | click-editor <title> <x> <y> <w> <h> | "
         + "drag <window> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | "
         + "click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | drag-editor <title> <x> <y> <w> <h> <dx> <dy>")

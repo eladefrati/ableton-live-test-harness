@@ -49,6 +49,14 @@
 //   - A double-click reaches the window as two clicks at the point, the second carrying click
 //     count 2. Stop during its first click lets that click complete, with no second. The
 //     helper ends as stopped, saying that the first click had happened.
+//   - A timed double-click (ADR-0023) is two clicks, the second press reaching the window the
+//     wait after the first release, give or take 50 ms, for waits of 150, 40 and 1500 ms. At
+//     the point it posts no pointer move between the clicks. Offset 1.5 points right and 2 up,
+//     it posts one move there, and its second press and release are there. Its second press
+//     and release carry the click count asked, also where macOS would give a person's press
+//     the other: 1 at 40 ms on the point, 2 at 1500 ms. One whose offset is over 20 points is
+//     refused before the pointer moves. Stop at its first click lets that click complete, with
+//     no second, and the helper exits 4, saying the first click had happened.
 //   - A Shift-click reaches the window with Shift on its button events, and held as each
 //     arrives. Stop while it holds the button lets the click complete with Shift, and the
 //     helper ends as stopped, saying that the click had happened. A Shift-click stopped
@@ -284,8 +292,17 @@ const clickBy = (dx, dy) => (window, x, y) => ["click-drag", window, x - 60, y -
 const clickDrag = clickBy(10, 10);
 const clickDragSoon = (window, x, y) => ["click-drag", window, x - 60, y - 40, SHORT_GAP_MS, x, y, 30, -20];
 const clicked = (x, y) => [{ type: "down", x: x - 60, y: y - 40 }, { type: "up", x: x - 60, y: y - 40 }];
-// How far from GAP_MS apart the click's release and the drag's press may reach the target, as
-// for a held drag's pause.
+// A timed double-click (ADR-0023): its second press `ms` after the first release, dx, dy points
+// from the first, carrying click count `clicks`; LONG_GAP_MS is a wait past macOS's default
+// double-click time, so a person's second press then would carry click count 1. Its two
+// clicks' events.
+const timedDouble = (ms, dx, dy, clicks) => (window, x, y) => ["click", window, x, y, "double", ms, dx, dy, clicks];
+const LONG_GAP_MS = 1500;
+const doubleEvents = (x, y, dx, dy, clicks) => [{ type: "down", x, y, clicks: 1 }, { type: "up", x, y, clicks: 1 },
+  { type: "down", x: x + dx, y: y + dy, clicks }, { type: "up", x: x + dx, y: y + dy, clicks }];
+const firstOfDouble = new RegExp(`^${literal(BY_STOP)}, after the first click of the double-click at [\\d.]+, [\\d.]+: that click had happened$`);
+// How far from its wait apart the first button-up and the second press may reach the target,
+// for a drag after a click and a timed double-click, as for a held drag's pause.
 const GAP_SLACK_MS = 50;
 const afterClick = (how) => new RegExp(`^${literal(BY_STOP)}${how}, after the click at [\\d.]+, [\\d.]+: the click had happened, the drag hadn't$`);
 // How soon after the first drag event the button-up must reach the target when Stop or a
@@ -320,7 +337,8 @@ const PAUSE_STOP_MS = PAUSE_MS / 4;
 // fails as not shown. A held drag's case (ADR-0021) may also say how far apart its two drag
 // events must reach the target, at the least and at the most, and how soon after the first
 // the button-up must, where Stop or a signal comes at that event. A drag after a click's
-// (ADR-0022) may say how far apart the click's release and the drag's press must reach it.
+// (ADR-0022) and a timed double-click's (ADR-0023) may say how far apart the first button-up
+// and the second press must reach it.
 const CASES = [
   {
     name: "a click reaches the target",
@@ -494,6 +512,50 @@ const CASES = [
     stderr: new RegExp(`^${literal(BY_STOP)}, after the first click of the double-click at [\\d.]+, [\\d.]+: that click had happened$`),
     upAfterStopMs: CLICK_HOLD_MS / 2,
     events: (x, y) => [{ type: "down", x, y, clicks: 1 }, { type: "up", x, y, clicks: 1 }],
+  },
+  {
+    name: "a timed double-click: two clicks at the point, no move between them, the second pressed the wait after the first release and carrying click count 2",
+    target: RECT,
+    command: timedDouble(GAP_MS, 0, 0, 2),
+    status: 0,
+    gapMs: [GAP_MS - GAP_SLACK_MS, GAP_MS + GAP_SLACK_MS],
+    moves: (x, y) => [firstMove(x, y), { x, y }],
+    events: (x, y) => doubleEvents(x, y, 0, 0, 2),
+  },
+  {
+    name: "a timed double-click, the wait shorter than a click's own, carrying click count 1: its second press reaches the target that wait after the first release, with click count 1 as posted",
+    target: RECT,
+    command: timedDouble(SHORT_GAP_MS, 0, 0, 1),
+    status: 0,
+    gapMs: [SHORT_GAP_MS - GAP_SLACK_MS, SHORT_GAP_MS + GAP_SLACK_MS],
+    events: (x, y) => doubleEvents(x, y, 0, 0, 1),
+  },
+  {
+    name: "a timed double-click offset 1.5 points right and 2 up, past macOS's double-click time: one move there, then the second click there the wait after the first release, with click count 2 as posted",
+    target: RECT,
+    command: timedDouble(LONG_GAP_MS, 1.5, -2, 2),
+    status: 0,
+    gapMs: [LONG_GAP_MS - GAP_SLACK_MS, LONG_GAP_MS + GAP_SLACK_MS],
+    moves: (x, y) => [firstMove(x, y), { x, y }, { x: x + 1.5, y: y - 2 }],
+    events: (x, y) => doubleEvents(x, y, 1.5, -2, 2),
+  },
+  {
+    name: "a timed double-click whose offset is over 20 points is refused before the pointer moves",
+    target: RECT,
+    command: timedDouble(GAP_MS, 21, 0, 2),
+    status: 1,
+    stderr: /^A double-click's second press is at most 20 points from its first either way, not 21\.0, 0\.0$/,
+    moves: () => [],
+    events: () => [],
+  },
+  {
+    name: "Stop at a timed double-click's first click: that click completes, there is no second, and the helper ends as stopped, saying the first click had happened",
+    target: [...RECT, "--stop", TOKEN],
+    command: timedDouble(GAP_MS, 0, 0, 2),
+    status: HAPPENED,
+    stderr: firstOfDouble,
+    upAfterStopMs: CLICK_HOLD_MS / 2,
+    events: (x, y) => doubleEvents(x, y, 0, 0, 2).slice(0, 2),
   },
   {
     name: "a Shift-click reaches the target with Shift on its button events and held as each arrives",
@@ -1598,7 +1660,7 @@ async function failures(test, binaries) {
       test.upAfterDragMs !== undefined && !(upAfterDrag <= test.upAfterDragMs)
         && `the button-up reached the target ${upAfterDrag?.toFixed(1)} ms after the first drag event, over ${test.upAfterDragMs}`,
       test.gapMs && !(gap >= test.gapMs[0] && gap <= test.gapMs[1])
-        && `the click's release and the drag's press reached the target ${gap?.toFixed(1)} ms apart, not ${test.gapMs.join(" to ")}`,
+        && `the first button-up and the second press reached the target ${gap?.toFixed(1)} ms apart, not ${test.gapMs.join(" to ")}`,
       test.pausedMs && !(paused >= test.pausedMs[0] && paused <= test.pausedMs[1])
         && `the two drag events reached the target ${paused?.toFixed(1)} ms apart, not ${test.pausedMs.join(" to ")}`,
       held && `the button was left held, and ${held.released ? "has been released" : "could not be released"}`,

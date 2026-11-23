@@ -12,6 +12,10 @@
 //   await ui.press("Tab", "B");            // one item of a live.tab
 //   await ui.press("View", { double: true });  // a double-click (ADR-0019)
 //   await ui.press("View", { shift: true });   // a Shift-click (ADR-0019)
+//   await ui.press("View", { double: { ms: 400, right: 1.5 } });
+//                                          // the second press 400 ms after the first release,
+//                                          // 1.5 points right; resolves with { gapMs, clicks },
+//                                          // the time measured and the click count (ADR-0023)
 //   await ui.drag("Knob", { up: 40 });     // turns a control: whole points with the button down (ADR-0013)
 //   await ui.drag("View", { right: 12 }, { hold: 400, then: { right: 12 } });
 //                                          // held still 400 ms between two moves (ADR-0021)
@@ -157,12 +161,34 @@ function pointControls(points) {
 }
 
 // The point to press, in device units.
-// The helper's word for a press's options: "double", "shift", or null for a plain click.
+// The helper's word for a press's options: "double", "shift", or null for a plain click; or,
+// for a timed double-click (ADR-0023), its [ms, dx, dy, clicks].
 function pressGesture(name, options = {}) {
   const unknown = Object.keys(options).filter((key) => key !== "double" && key !== "shift");
   if (unknown.length) throw new DeviceUiError(`Pressing ${name}: no option ${unknown.join(", ")} (double, shift). Not clicked`);
   if (options.double && options.shift) throw new DeviceUiError(`Pressing ${name}: a double-click or a Shift-click, not both. Not clicked`);
+  if (options.double !== null && typeof options.double === "object") return timedDouble(name, options.double);
+  if (options.double !== undefined && typeof options.double !== "boolean") timedDouble(name, {});
   return options.double ? "double" : options.shift ? "shift" : null;
+}
+
+// How far a timed double-click's second press may be from its first, either way, in points
+// (ADR-0023); device-ui.swift holds the same limit.
+const MAX_DOUBLE_OFFSET = 20;
+
+// A timed double-click's { ms, right, up, clicks } as the helper takes them, [ms, dx, dy,
+// clicks], refused before anything moves unless `ms` is whole ms from 1 to MAX_GAP_MS, `right`
+// and `up` are points, fractions included, at most MAX_DOUBLE_OFFSET either way (0 if not
+// given), and `clicks` is 1 or 2 (2 if not given).
+function timedDouble(name, double) {
+  const { ms, right = 0, up = 0, clicks = 2, ...other } = double;
+  const offset = (points) => typeof points === "number" && Number.isFinite(points) && Math.abs(points) <= MAX_DOUBLE_OFFSET;
+  if (Object.keys(other).length || !Number.isInteger(ms) || ms < 1 || ms > MAX_GAP_MS || !offset(right) || !offset(up)
+    || (clicks !== 1 && clicks !== 2)) {
+    throw new DeviceUiError(`Pressing ${name}: a timed double-click needs double: { ms, right, up, clicks }, whole ms from 1 to ${MAX_GAP_MS}, `
+      + `right and up at most ${MAX_DOUBLE_OFFSET} points either way, clicks 1 or 2. Not clicked`);
+  }
+  return [ms, right, up ? -up : 0, clicks];
 }
 
 function controlPoint(control, item) {
@@ -506,6 +532,10 @@ const machine = {
   // A click at cx, cy, then, `ms` after its release, the drag (ADR-0022): { gapMs }, the time
   // from the release to the drag's press.
   clickDrag: async (windowId, cx, cy, ms, x, y, dx, dy, ...hold) => JSON.parse(await helper("click-drag", windowId, cx, cy, ms, x, y, dx, dy, ...hold)),
+  // A double-click whose second press comes `ms` after the first release, dx, dy points from
+  // the first, carrying click count `clicks` (ADR-0023): { gapMs, clicks }, the time from the
+  // release to the press and that count.
+  doubleClick: async (windowId, x, y, ms, dx, dy, clicks) => JSON.parse(await helper("click", windowId, x, y, "double", ms, dx, dy, clicks)),
   // A plug-in's window (ADR-0008): its button's state, opened or closed; where it and its
   // editor are; a click in the editor.
   pluginWindow: async (action, device) => JSON.parse(await helper("plugin-window", action, device)).open,
@@ -535,7 +565,7 @@ const machine = {
 };
 
 // The system's calls that move the pointer or press its button.
-const POINTER_CALLS = ["hover", "click", "drag", "clickDrag", "clickEditor", "dragEditor"];
+const POINTER_CALLS = ["hover", "click", "drag", "clickDrag", "doubleClick", "clickEditor", "dragEditor"];
 // Every call of the machine, by name. A test requires each to be classified.
 const MACHINE_CALLS = Object.keys(machine);
 
@@ -789,11 +819,16 @@ class DeviceUi {
   }
 
   // `options`, after the item or in its place: { double: true } for a double-click, or
-  // { shift: true } for a click with Shift held (ADR-0019), not both.
+  // { shift: true } for a click with Shift held (ADR-0019), not both. { double: { ms, right,
+  // up, clicks } } presses again `ms` after the first release, `right` and `up` points from
+  // the first press, the second press carrying click count `clicks`, and resolves with
+  // { gapMs, clicks }, the time the helper measured from the release to the press and that
+  // count (ADR-0023).
   async press(name, item, options) {
     if (item !== null && typeof item === "object") [item, options] = [undefined, item];
     const gesture = pressGesture(name, options);
     const { window, x, y } = await this.aim(name, item);
+    if (Array.isArray(gesture)) return this.system.doubleClick(window, x, y, ...gesture);
     await this.system.click(window, x, y, ...(gesture ? [gesture] : []));
   }
 
@@ -998,8 +1033,10 @@ class PluginWindow {
   }
 
   // Clicks a control. The helper clicks only if the editor is this.size, the point inside it
-  // and the window topmost there, checked just before the click.
-  async press(name) {
+  // and the window topmost there, checked just before the click. A double-click and a
+  // Shift-click are for Live's window only (ADR-0019, ADR-0023).
+  async press(name, options) {
+    if (options !== undefined) throw new DeviceUiError(`A plug-in's window takes a plain click only, not a double-click or a Shift-click (ADR-0019, ADR-0023). Not clicked`);
     const [x, y] = await this.aim(name);
     await this.system.clickEditor(this.title, x, y, this.size);
   }

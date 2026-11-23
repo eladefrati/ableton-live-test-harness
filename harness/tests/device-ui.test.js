@@ -75,6 +75,7 @@ function fakeMachine({ info = "Button", device = async () => DEVICE, onFocus = (
     click: async (id, x, y, ...gesture) => { calls.push(["click", id, x, y, ...gesture]); },
     drag: async (id, x, y, dx, dy, ...hold) => { calls.push(["drag", id, x, y, dx, dy, ...hold]); },
     clickDrag: async (...args) => { calls.push(["clickDrag", ...args]); return { gapMs: 151.2 }; },
+    doubleClick: async (...args) => { calls.push(["doubleClick", ...args]); return { gapMs: 400.7, clicks: args.at(-1) }; },
   };
 }
 
@@ -214,6 +215,36 @@ test("a press with double or shift hands the helper that gesture, at the same po
   const ui = await open(system);
   await ui.press("Tab", "C", { double: true });
   assert.deepEqual(clicks(system)[0].slice(3), [25 + 1400 / 2 + 14 + 49, "double"]);
+});
+
+test("a timed double-click goes to the helper as one call after the same checks, right and up as dx, dy, and resolves with what it measured (ADR-0023)", async () => {
+  const expected = [7, 0 + 1800 / 2 + 15 - 17 + 230, 25 + 1400 / 2 + 14 + 80];
+  const system = fakeMachine();
+  const ui = await open(system);
+  const result = await ui.press("Button", { double: { ms: 400, right: 1.5, up: -2.25, clicks: 1 } });
+  assert.deepEqual(system.calls, ["focus", ["hover", ...expected], "focus", ["doubleClick", ...expected, 400, 1.5, 2.25, 1]]);
+  assert.deepEqual(result, { gapMs: 400.7, clicks: 1 });
+  system.calls.length = 0;
+  assert.deepEqual(await ui.press("Button", { double: { ms: 1 } }), { gapMs: 400.7, clicks: 2 });
+  assert.deepEqual(system.calls.pop(), ["doubleClick", ...expected, 1, 0, 0, 2]);
+  const tab = fakeMachine({ info: "Tab" });
+  await (await open(tab)).press("Tab", "C", { double: { ms: 2000, up: 20 } });
+  assert.deepEqual(tab.calls.pop().slice(3), [25 + 1400 / 2 + 14 + 49, 2000, 0, -20, 2]);
+});
+
+test("a timed double-click is refused before anything moves unless its ms, offset and clicks are within their limits", async () => {
+  const system = fakeMachine();
+  const ui = await open(system);
+  for (const double of [{}, { ms: 0 }, { ms: 2001 }, { ms: 400.5 }, { ms: "400" }, { ms: 400, right: 20.5 }, { ms: 400, up: -21 },
+    { ms: 400, right: Number.NaN }, { ms: 400, up: "1" }, { ms: 400, clicks: 3 }, { ms: 400, clicks: 0 }, { ms: 400, down: 1 }]) {
+    await assert.rejects(ui.press("Button", { double }),
+      /a timed double-click needs double: \{ ms, right, up, clicks \}, whole ms from 1 to 2000, right and up at most 20 points either way, clicks 1 or 2\. Not clicked/);
+  }
+  for (const double of [400, "400", null]) {
+    await assert.rejects(ui.press("Button", { double }), /a timed double-click needs double: \{ ms, right, up, clicks \}/);
+  }
+  await assert.rejects(ui.press("Button", { double: { ms: 400 }, shift: true }), /a double-click or a Shift-click, not both\. Not clicked/);
+  assert.deepEqual(system.calls, []);
 });
 
 test("a press refuses double and shift together, and an option it doesn't know, before anything moves", async () => {
@@ -957,6 +988,16 @@ test("a held drag whose hold or second move a drag can't make is refused before 
   assert.equal(system.calls.length, 0);
 });
 
+test("a plug-in's window refuses a double-click and a Shift-click before the pointer moves", async () => {
+  const system = fakePluginMachine();
+  const window = await openPluginWindow(pluginLive(), PLUGIN, system);
+  const before = system.calls.length;
+  for (const options of [{ double: true }, { shift: true }, { double: { ms: 400 } }]) {
+    await assert.rejects(window.press("Button", options), /takes a plain click only, not a double-click or a Shift-click \(ADR-0019, ADR-0023\)\. Not clicked/);
+  }
+  assert.equal(system.calls.length, before);
+});
+
 test("a plug-in's window refuses a held drag before the pointer moves", async () => {
   const system = fakePluginMachine();
   const window = await openPluginWindow(pluginLive(), PLUGIN, system);
@@ -1691,6 +1732,24 @@ test("the helper refuses a click-drag whose wait isn't whole ms from 1 to 2000 o
   await assert.rejects(tools.run(helper, ["click-drag", -1, 100, 100, 150, 120, 100, 5, 0, "hold", 0, 5, 0]), /holds still for whole ms, from 1 to 2000/);
   await assert.rejects(tools.run(helper, ["click-drag", -1, 100, 100, 150, 120, 100, 5, 0, "hold", 400, 0, 401]), /whole points, at least 1 on its longer axis/);
   await assert.rejects(tools.run(helper, ["click-drag", -1, 100, 100, 150, 120, 100, 5]), /usage: device-ui click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> \[hold <ms> <dx2> <dy2>\]/);
+});
+
+// As above, for a timed double-click (ADR-0023): its wait, its offset and its click count are
+// refused before any event.
+test("the helper refuses a timed double-click whose wait, offset or click count is outside its limits", { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async () => {
+  const helper = await tools.helperBinary(path.join(__dirname, "..", "device-ui.swift"));
+  for (const ms of [0, 2001, 400.5]) {
+    await assert.rejects(tools.run(helper, ["click", -1, 100, 100, "double", ms, 0, 0, 2]), /second press comes whole ms after the first release, from 1 to 2000/);
+  }
+  for (const [dx, dy] of [[20.5, 0], [0, -21], ["nan", 0], [0, "inf"]]) {
+    await assert.rejects(tools.run(helper, ["click", -1, 100, 100, "double", 400, dx, dy, 2]), /at most 20 points from its first either way/);
+  }
+  for (const clicks of [0, 3, 1.5]) {
+    await assert.rejects(tools.run(helper, ["click", -1, 100, 100, "double", 400, 0, 0, clicks]), /carries click count 1 or 2/);
+  }
+  for (const args of [["double", 400, 0, 0], ["triple", 400, 0, 0, 2]]) {
+    await assert.rejects(tools.run(helper, ["click", -1, 100, 100, ...args]), /usage: device-ui click <window> <x> <y> \[double \[<ms> <dx> <dy> <clicks>\] \| shift\]/);
+  }
 });
 
 // A PNG's chunk, and a grey PNG `width` x `height` pixels that gives its resolution as
