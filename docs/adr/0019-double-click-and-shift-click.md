@@ -1,12 +1,12 @@
 ---
 title: "ADR-0019: Double-click and Shift-click"
-status: Accepted
+status: Accepted; extended by ADR-0023
 date: 2026-11-21
 ---
 
 # ADR-0019: Double-click and Shift-click
 
-**Status:** Accepted. Extends ADR-0004 from a click to a double-click and a Shift-click, in
+**Status:** Accepted. Extended by ADR-0023. Extends ADR-0004 from a click to a double-click and a Shift-click, in
 Live's window only.
 
 ## Context
