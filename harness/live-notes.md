@@ -552,6 +552,11 @@ text.
 
 ## Recording and timing
 
+- AbletonOSC reads its socket once per 100 ms tick (`Manager.tick`) and applies everything
+  queued by then, back to back. An OSC set takes effect up to 100 ms after it is sent, and
+  two sets sent less than 100 ms apart can land in the same tick. A gap a check times between
+  OSC sets is the tick's, not Live's: a Device Off and On timed this way read as Live keeping
+  the device running about 100 ms after it was switched off.
 - Note times from `/live/clip/get/notes` and `/live/arrangement_clip/get/notes` are in the
   clip's own time. `songNotes()` places an Arrangement clip's notes in song beats, including
   loop repeats.
