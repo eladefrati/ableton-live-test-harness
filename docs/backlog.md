@@ -27,3 +27,9 @@ dropped.
   unchanged with no error (`harness/live-notes.md`), and `send` waits for nothing. Add a
   `selectTrack()` to `harness/live.js` that sets the track, reads `/live/view/get/selected_track` back and
   throws on a mismatch.
+- **A `--build <file>` flag for `harness/device-checks.js`.** A project can name the build to load
+  only in code, through the `build` option of `main()`. The command line takes just `--keep` and
+  `--tempo`. Add `--build <file>`, a file name in the project's builds folder used instead of the
+  newest dated build, so any check on `harness/device-checks.js` can run a scratch or other
+  non-dated build with no code of its own, the way `--keep` and `--tempo` work. One project already
+  added such a flag to its own check runner, which doesn't use `harness/device-checks.js`.
