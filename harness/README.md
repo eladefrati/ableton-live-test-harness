@@ -346,11 +346,13 @@ projects whose checks it runs beside it.
   killing at once, and a stop at any other dialog. Then it moves Live's recovery data aside,
   deletes its Temp Projects, and empties the harness's temp folder. It holds UDP 11001
   throughout, so it refuses while another client runs. Any other option is refused.
-- `add-place.js <folder> [--suite | --app <path>]`: adds a folder to Places in `Library.cfg`,
-  for the Live `relaunch.js` would start with those options. It refuses while Live runs and
-  does nothing if the folder is already there. Places are told apart by path, so any number
-  can be named `builds`. Live shows the new one when it next starts. Any other option is
-  refused, and so is `--suite` with `--app`.
+- `add-place.js <folder> [--suite | --app <path>] [--remove]`: adds a folder to Places in
+  `Library.cfg`, for the Live `relaunch.js` would start with those options. It refuses while
+  Live runs and does nothing if the folder is already there. Places are told apart by path,
+  so any number can be named `builds`. With `--remove` it takes that folder's entry out
+  instead, leaves the rest of the file as it was, and does nothing if the folder isn't there;
+  the folder needn't exist any more. Live shows the change when it next starts. Any other
+  option is refused, and so is `--suite` with `--app`.
 - `max/hook.js`, `live.openHooks()`, and `live.waitForHook()`: the test hook of
   [ADR-0002](../docs/adr/0002-test-hook.md), for reading what a development build of a
   device reports (status line, check results) over UDP 11002. Take the time before the

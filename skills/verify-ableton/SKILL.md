@@ -138,7 +138,7 @@ Live loads a project's builds from its Places. Add a builds folder with
 `node ~/dev/ableton-live-test-harness/harness/add-place.js <folder>`, with Live quit (on
 the remote through `remote.sh`, below), never by editing `Library.cfg` by hand. Two entries
 with one `Id` make Live reject the whole file. A check that can't find its build says what to
-fix.
+fix. Take a folder added for a run out again with the same command and `--remove`.
 
 ## Live's window
 
