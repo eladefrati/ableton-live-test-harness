@@ -276,6 +276,16 @@ mouse-down (ADR-0024).
   above it, so the pointer rests inside the menu, above its first row.
 - With the menu open, Live answered OSC in 18 to 90 ms and Accessibility
   (`device-ui plugin-editor`) in 0.3 to 0.7 s.
+- `screencapture -l` with the menu window's id saved the plug-in's window it opened over,
+  with the menu drawn in: 640 pixels wide for a 79-point menu. A chooser's menu in Live's
+  window (Auto Filter's LFO Wave) captures alone: 176 x 244 pixels for 88 x 122 points.
+  Text recognition read the editor's text with the rows, and a row's place scaled to the
+  menu's width put the click on another row. A capture of the menu's
+  rectangle of the screen (`screencapture -R`) shows the menu alone, so `contextMenu` reads
+  that, and a capture that isn't the menu's width at a whole number of pixels per point is
+  refused.
+- A row clicked in the menu set the plug-in's parameter, which read back over OSC 0.68 to
+  1.4 s after `contextMenu` returned. A check polls for it.
 
 ## Stop, the stop key, and the window server
 

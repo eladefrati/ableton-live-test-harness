@@ -475,7 +475,7 @@ test("a press and a drag that Stop caught with only the release left reject with
 // The machine's calls that never move the pointer or press its button, so need no permit.
 const OTHER_CALLS = [
   "hostname", "clickHost", "ask", "buildComputerUse", "showComputerUse", "stopped", "wake", "focus", "window", "windows", "device", "capture", "read",
-  "pluginWindow", "editor", "frontmost", "escape", "escapeIfInFront", "waitForNoModifiers", "giveBack", "captureRect",
+  "pluginWindow", "editor", "frontmost", "escape", "escapeIfInFront", "waitForNoModifiers", "giveBack", "captureRect", "readScreen",
 ];
 
 test("every call of the machine is either one that takes the pointer, which passes permit, or listed as one that never does", () => {
@@ -1299,6 +1299,110 @@ test("an opening click of choose that fails without done types nothing", async (
   system.click = async () => { throw new DeviceUiError("The window at the point is Finder 3, not 7"); };
   await assert.rejects((await openMenu(system)).choose("Menu", "Wander"), (error) => /Finder 3/.test(error.message) && !("done" in error));
   assert.equal(system.calls.includes("escape") || system.calls.includes("escapeIfInFront"), false);
+});
+
+// A plug-in's window whose control opens a native context menu on a right-click (ADR-0024): a
+// window of its own over the editor, at layer 101, until a click on a row or Escape closes it.
+// `stays` keeps it listed after Escape; `closesAfter` closes it by itself after that many reads
+// of the window list.
+function contextMenuMachine(rows, { opens = true, stays = false, closesAfter = Infinity } = {}) {
+  const system = fakePluginMachine();
+  const menu = { id: 9, title: "", layer: 101, x: 140, y: 119, w: 88, h: 122 };
+  const plugin = { id: EDITOR.id, title: "Plugin/1-MIDI", layer: 3, x: EDITOR.x, y: EDITOR.y, w: EDITOR.w, h: EDITOR.h };
+  let [open, reads] = [false, 0];
+  Object.assign(system, {
+    windows: async () => {
+      if (open && ++reads > closesAfter) open = false;
+      return open ? [menu, plugin] : [plugin];
+    },
+    read: async (id) => { system.calls.push(["read", id]); return { width: 640, lines: [] }; },
+    readScreen: async (rect) => { system.calls.push(["read screen", rect]); return { width: 176, lines: rows }; },
+    clickEditor: async (title, x, y, size, ...button) => {
+      system.calls.push(["click", title, x, y, size, ...button]);
+      if (button[0] === "right" && opens) open = true;
+    },
+    click: async (id, x, y) => { system.calls.push(["click", id, x, y]); if (id === 9) open = false; },
+    escape: async () => { system.calls.push("escape"); if (!stays) open = false; },
+    escapeIfInFront: async () => { system.calls.push("escapeIfInFront"); open = false; },
+    waitForNoModifiers: async () => true,
+  });
+  return system;
+}
+
+const PLUGIN_MENU = { ...PLUGIN, controls: { Button: { x: 100, y: 40 } } };
+
+test("contextMenu right-clicks the control in the editor and clicks the row reading the item", async () => {
+  const system = contextMenuMachine(MENU_ROWS);
+  await (await openPluginWindow(pluginLive(), PLUGIN_MENU, system)).contextMenu("Button", "Wander");
+  assert.deepEqual(clicks(system), [["click", "Plugin/1-MIDI", 100, 40, [400, 120], "right"], ["click", 9, 140 + 88 / 2, 119 + (184 + 12) / 2]]);
+  assert.equal(system.calls.includes("escape"), false);
+});
+
+test("contextMenu reads the menu from a capture of its part of the screen, not of its window", async () => {
+  const system = contextMenuMachine(MENU_ROWS);
+  await (await openPluginWindow(pluginLive(), PLUGIN_MENU, system)).contextMenu("Button", "Wander");
+  assert.deepEqual(system.calls.filter((call) => call[0] === "read screen" || call[0] === "read"), [["read screen", [140, 119, 88, 122]]]);
+});
+
+test("choose and contextMenu refuse, closing the menu, a capture that isn't the menu's width at a whole number of pixels per point", async () => {
+  const chooser = menuMachine(MENU_ROWS);
+  const read = chooser.read;
+  chooser.read = async (id) => (id === 9 ? { width: 640, lines: MENU_ROWS } : read(id));
+  await assert.rejects((await openMenu(chooser)).choose("Menu", "Wander"), /is 640 pixels wide, not the menu's 88 points at a whole number of pixels per point\. Not chosen/);
+  assert.equal(clicks(chooser).length, 1);
+  assert.equal(chooser.calls.at(-1), "escape");
+  const editor = contextMenuMachine(MENU_ROWS);
+  editor.readScreen = async () => ({ width: 87, lines: MENU_ROWS });
+  await assert.rejects((await openPluginWindow(pluginLive(), PLUGIN_MENU, editor)).contextMenu("Button", "Wander"), /is 87 pixels wide/);
+  assert.equal(clicks(editor).length, 1);
+  assert.equal(editor.calls.at(-1), "escape");
+});
+
+test("contextMenu closes the menu with Escape and clicks no row when no row, or two, read the item", async () => {
+  for (const rows of [MENU_ROWS, [...MENU_ROWS, row(244, ["Wander", 47])]]) {
+    const system = contextMenuMachine(rows);
+    const window = await openPluginWindow(pluginLive(), PLUGIN_MENU, system);
+    await assert.rejects(window.contextMenu("Button", rows === MENU_ROWS ? "Triangle" : "Wander"), /Not chosen/);
+    assert.equal(clicks(system).length, 1);
+    assert.equal(system.calls.at(-1), "escape");
+  }
+});
+
+test("contextMenu refuses when no menu opens, after Escape for one that opens late", async () => {
+  const system = contextMenuMachine(MENU_ROWS, { opens: false });
+  await assert.rejects((await openPluginWindow(pluginLive(), PLUGIN_MENU, system)).contextMenu("Button", "Wander"), /No menu opened over Button\. Not chosen/);
+  assert.equal(clicks(system).length, 1);
+  assert.equal(system.calls.at(-1), "escape");
+});
+
+test("contextMenu refuses a missing row's text before anything is clicked", async () => {
+  const system = contextMenuMachine(MENU_ROWS);
+  const window = await openPluginWindow(pluginLive(), PLUGIN_MENU, system);
+  const before = system.calls.length;
+  for (const item of [undefined, "", 3]) {
+    await assert.rejects(window.contextMenu("Button", item), (error) => error instanceof DeviceUiError && /Not clicked/.test(error.message));
+  }
+  assert.equal(system.calls.length, before);
+});
+
+test("Stop while contextMenu reads the menu closes it only if Live is in front, without bringing Live forward", async () => {
+  const system = contextMenuMachine(MENU_ROWS);
+  const stop = stoppable(system);
+  const read = system.readScreen;
+  system.readScreen = async (rect) => { stop(); return read(rect); };
+  await assert.rejects((await openPluginWindow(pluginLive(), PLUGIN_MENU, system)).contextMenu("Button", "Wander"), /stopped from its pill/);
+  assert.equal(clicks(system).length, 1);
+  assert.equal(system.calls.at(-1), "escapeIfInFront");
+  assert.equal(system.calls.includes("escape"), false);
+});
+
+test("Stop that catches contextMenu's right-click with only its release left: it throws done, and the menu it opened is closed", async () => {
+  const system = contextMenuMachine(MENU_ROWS);
+  const stop = stoppable(system);
+  const clickEditor = system.clickEditor;
+  system.clickEditor = async (...args) => { await clickEditor(...args); stop(); throw happened(); };
+  await assert.rejects((await openPluginWindow(pluginLive(), PLUGIN_MENU, system)).contextMenu("Button", "Wander"), isHappened);
+  assert.equal(system.calls.at(-1), "escapeIfInFront");
 });
 
 test("choose keeps its failure, with a warning, when Escape fails too", async () => {

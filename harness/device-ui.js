@@ -41,6 +41,7 @@
 //     controls: { Button: { x: 100, y: 40 } } });
 //   await editor.press("Button");
 //   await editor.press("Button", { right: true });  // a right-click (ADR-0024)
+//   await editor.contextMenu("Button", "Item");     // a row of the menu a right-click opens
 //   await editor.drag("Button", { right: -60 });   // a horizontal slider; { up: 40 } a knob
 //   await editor.capture("/path/to/editor.png");   // the editor, without Live's title bar;
 //                                                  // resolves with its size: { w, h }
@@ -525,6 +526,19 @@ const machine = {
       fs.rmSync(folder, { recursive: true, force: true });
     }
   },
+  // The text inside [x, y, w, h], points on the screen, as a capture of that part of the screen
+  // shows it: whatever is topmost there, in pixels from the part's corner. For a native context
+  // menu, whose window a capture by its id doesn't give alone (ADR-0024).
+  async readScreen([x, y, w, h]) {
+    const folder = mac.tempFolder("device-ui-");
+    try {
+      const image = path.join(folder, "screen.png");
+      await exec("screencapture", ["-x", "-R", `${x},${y},${w},${h}`, image]);
+      return JSON.parse(await helper("text", image));
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  },
   hover: (windowId, x, y) => helper("hover", windowId, x, y),
   // `gesture`: "double" or "shift" (ADR-0019), or none for a plain click.
   click: (windowId, x, y, ...gesture) => helper("click", windowId, x, y, ...gesture),
@@ -677,6 +691,62 @@ function guarded(system) {
 
 // How long a menu takes to open after its click.
 const MENU_WAIT_MS = 2000;
+
+// Opens a menu with `opening`, the click on the control that opens it, finds the menu as the
+// first window of Live's above layer 0 that wasn't listed before that click, and hands it to
+// `use` (ADR-0014, ADR-0024), with { click, closed }. `click(opens, post)` posts a click with
+// `post`, which leaves the menu open if `opens`, else closed; `closed()` says the menu has gone
+// some other way. Whatever fails once the opening click was posted, while the menu is open, it
+// is closed with Escape (after Stop, only while Live is still in front) and nothing more is
+// clicked. `refusal` ends the error of a menu that didn't open.
+async function workMenu(system, name, opening, use, refusal = "Not chosen") {
+  const before = new Set((await system.windows()).map((w) => w.id));
+  // Whether the menu is open: from the click that opens it until a click or Escape closes it.
+  let open = false;
+  const click = async (opens, post) => {
+    try {
+      await post();
+    } catch (error) {
+      // Stop caught the click with only its release left: it happened (ADR-0012).
+      if (error.done) open = opens;
+      throw error;
+    }
+    open = opens;
+  };
+  try {
+    await click(true, opening);
+    let menu;
+    for (const deadline = Date.now() + MENU_WAIT_MS; !menu; await sleep(150)) {
+      menu = (await system.windows()).find((w) => !before.has(w.id) && w.layer > 0);
+      if (!menu && Date.now() > deadline) throw new DeviceUiError(`No menu opened over ${name}. ${refusal}`);
+    }
+    return await use(menu, { click, closed: () => { open = false; } });
+  } catch (error) {
+    // The failure thrown is the one that stopped the menu's use, not Escape's.
+    if (open) {
+      await system.escape().catch((failed) => console.error(`warn harness-computer-use couldn't close the menu over ${name}: ${failed.message}`));
+    }
+    throw error;
+  }
+}
+
+// Clicks the one row of the open `menu` (a window from liveWindows) that reads `item`, read
+// from the capture that `read` takes of the menu, in the middle of the row, with workMenu's
+// `click` (ADR-0014 decisions 2 and 3). A capture that isn't the menu's width at a whole number
+// of pixels per point is refused, since its rows' places would put the click on another row.
+async function chooseRow(system, menu, name, item, click, read = () => system.read(menu.id)) {
+  const { width, lines } = await read();
+  const scale = width / menu.w;
+  if (Math.abs(scale - Math.round(scale)) > 0.01 || Math.round(scale) < 1) {
+    throw new DeviceUiError(`The capture of the menu over ${name} is ${width} pixels wide, not the menu's ${menu.w} points at a whole number of pixels per point. Not chosen`);
+  }
+  const rows = rowsReading(lines, item, COLUMN_TOLERANCE * scale);
+  if (rows.length !== 1) {
+    throw new DeviceUiError(`The menu over ${name} has ${rows.length} items reading "${item}" (it reads: ${lines.map((l) => l.text).join(", ")}). Not chosen`);
+  }
+  const row = rows[0];
+  await click(false, () => system.click(menu.id, menu.x + menu.w / 2, menu.y + (row.y + row.h / 2) / scale));
+}
 
 // How far left of the column a menu's rows start their texts in a word can begin and still be
 // text, in points. Text recognition put the texts' left edges up to 2.3 points apart, and the
@@ -871,40 +941,8 @@ class DeviceUi {
   async choose(name, item) {
     if (typeof item !== "string" || !item) throw new DeviceUiError(`Choosing from ${name} needs the item's text. Not clicked`);
     const { window, x, y } = await this.aim(name);
-    const before = new Set((await this.system.windows()).map((w) => w.id));
-    // Whether the menu is open: from the click on its control until the click on an item.
-    let open = false;
-    const click = async (opens, ...at) => {
-      try {
-        await this.system.click(...at);
-      } catch (error) {
-        if (error.done) open = opens;
-        throw error;
-      }
-      open = opens;
-    };
-    try {
-      await click(true, window, x, y);
-      let menu;
-      for (const deadline = Date.now() + MENU_WAIT_MS; !menu; await sleep(150)) {
-        menu = (await this.system.windows()).find((w) => !before.has(w.id) && w.layer > 0);
-        if (!menu && Date.now() > deadline) throw new DeviceUiError(`No menu opened over ${name}. Not chosen`);
-      }
-      const { width, lines } = await this.system.read(menu.id);
-      const scale = width / menu.w;
-      const rows = rowsReading(lines, item, COLUMN_TOLERANCE * scale);
-      if (rows.length !== 1) {
-        throw new DeviceUiError(`The menu over ${name} has ${rows.length} items reading "${item}" (it reads: ${lines.map((l) => l.text).join(", ")}). Not chosen`);
-      }
-      const row = rows[0];
-      await click(false, menu.id, menu.x + menu.w / 2, menu.y + (row.y + row.h / 2) / scale);
-    } catch (error) {
-      // The failure thrown is the one that stopped the choice, not Escape's.
-      if (open) {
-        await this.system.escape().catch((failed) => console.error(`warn harness-computer-use couldn't close the menu over ${name}: ${failed.message}`));
-      }
-      throw error;
-    }
+    await workMenu(this.system, name, () => this.system.click(window, x, y),
+      (menu, { click }) => chooseRow(this.system, menu, name, item, click));
   }
 
   // Puts the pointer on a control once the Info View names it, with Live in front, and
@@ -1046,6 +1084,20 @@ class PluginWindow {
     }
     const [x, y] = await this.aim(name);
     await this.system.clickEditor(this.title, x, y, this.size, ...(right ? ["right"] : []));
+  }
+
+  // Right-clicks a control, as press with { right: true } does, and clicks the one row of the
+  // context menu that opens that reads `item`, as choose does (ADR-0024). Whatever fails once
+  // the right-click was posted, the menu is closed with Escape (after Stop, only while Live is
+  // still in front) and nothing more is clicked. Stop that catches the right-click or the row's
+  // click with only its release left throws `done`, as for choose.
+  async contextMenu(name, item) {
+    if (typeof item !== "string" || !item) throw new DeviceUiError(`${name}'s context menu needs the row's text. Not clicked`);
+    const [x, y] = await this.aim(name);
+    // Read from the screen: a capture of a native menu's window by its id gives the window it
+    // opened over, with the menu drawn in (ADR-0024).
+    await workMenu(this.system, name, () => this.system.clickEditor(this.title, x, y, this.size, "right"),
+      (menu, { click }) => chooseRow(this.system, menu, name, item, click, () => this.system.readScreen([menu.x, menu.y, menu.w, menu.h])));
   }
 
   // Drags a control by { up, right } whole points with the button down (ADR-0013). The helper

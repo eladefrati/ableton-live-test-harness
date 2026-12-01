@@ -195,7 +195,8 @@ projects whose checks it runs beside it.
     else fails once the menu's control was clicked, it closes the menu with Escape. After
     Stop it types Escape only once no modifier key is held, since the stop key's modifiers
     may be (ADR-0017). It waits 2 s at most, and leaves the menu open with a warning if one
-    still is.
+    still is. A capture of the menu that isn't its width at a whole number of pixels per
+    point fails the choice, and closes the menu, before any row is clicked (ADR-0024).
   - `ui.text([x, y, w, h])` resolves with the lines shown in that part of the panel, in
     device units.
 
@@ -228,6 +229,13 @@ projects whose checks it runs beside it.
   - `press(name, {right: true})` right-clicks a control: the right button pressed and
     released 70 ms later, after the same checks (ADR-0024). A menu it opens stays open, so
     open a context menu with `contextMenu` instead.
+  - `contextMenu(name, item)` right-clicks a control and clicks the one row of the context
+    menu that opens that reads `item`, as `ui.choose` does (ADR-0024). The menu is a native
+    one (`NSMenu`), a window of its own over the editor. The call waits 2 s at most for it,
+    reads its rows from a capture of its part of the screen, and, whatever fails once the
+    right-click was posted, closes the menu with Escape, after Stop as `ui.choose` does. A
+    menu drawn inside the editor isn't found. Read what the row did from Live afterwards, and
+    poll for it: a row's parameter can take a second or more to read back (`live-notes.md`).
   - `drag(name, {up, right})` turns a control (ADR-0013). Plug-in windows are mainly what
     dragging is for, as Live's own devices are set over OSC. It makes one move only, and a
     held drag throws.
