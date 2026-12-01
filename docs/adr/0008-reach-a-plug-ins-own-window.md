@@ -1,12 +1,12 @@
 ---
 title: "ADR-0008: Reach a plug-in's own window"
-status: Accepted; extended by ADR-0013
+status: Accepted; extended by ADR-0013 and ADR-0024
 date: 2026-11-13
 ---
 
 # ADR-0008: Reach a plug-in's own window
 
-**Status:** Accepted. Extended by ADR-0013. Extends ADR-0004 and ADR-0007 to the window a plug-in opens its editor in.
+**Status:** Accepted. Extended by ADR-0013 and ADR-0024. Extends ADR-0004 and ADR-0007 to the window a plug-in opens its editor in.
 
 ## Context
 
