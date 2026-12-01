@@ -29,9 +29,10 @@
 //                                     release carrying click count <clicks>, and prints
 //                                     {"gapMs", "clicks"}: the time from the release to the
 //                                     press as posted, and that count (ADR-0023)
-//   device-ui click-editor <title> <x> <y> <w> <h>
+//   device-ui click-editor <title> <x> <y> <w> <h> [right]
 //                                     clicks the point <x> <y> of the plug-in window's editor,
-//                                     in points from its top left, if the editor is <w> x <h>
+//                                     in points from its top left, if the editor is <w> x <h>;
+//                                     with right, with the right button (ADR-0024)
 //   device-ui drag <window> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>]
 //   device-ui drag-editor <title> <x> <y> <w> <h> <dx> <dy>
 //                                     as click and click-editor, but with the button down
@@ -404,9 +405,11 @@ func requireOnTop(_ id: Int, _ point: CGPoint) {
 }
 
 // `clicks`: the click count the event carries, 2 for a double-click's second press and release.
+// A right button's event carries the right button, and every other the left (ADR-0024).
 func mouseEvent(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) -> CGEvent {
+    let button: CGMouseButton = type == .rightMouseDown || type == .rightMouseUp ? .right : .left
     guard let event = CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type,
-                              mouseCursorPosition: point, mouseButton: .left)
+                              mouseCursorPosition: point, mouseButton: button)
     else { fail("Cannot create a mouse event") }
     event.setIntegerValueField(.mouseEventClickState, value: clicks)
     return event
@@ -511,8 +514,9 @@ func post(_ type: CGEventType, _ point: CGPoint, moved: CGVector? = nil, clicks:
           onStop: (String) -> Never = halt) {
     obeySignal()
     if let why = stopped() { onStop(why) }
-    if type == .leftMouseDown {
-        let up = mouseEvent(.leftMouseUp, point, clicks: clicks)
+    if type == .leftMouseDown || type == .rightMouseDown {
+        // The release of the button pressed, which every way out posts (release).
+        let up = mouseEvent(type == .rightMouseDown ? .rightMouseUp : .leftMouseUp, point, clicks: clicks)
         holdBackSignals()
         emit(type, point, clicks: clicks)
         held = up
@@ -684,11 +688,12 @@ func clickDrag(_ id: Int, click: CGPoint, gapMs: Double, _ point: CGPoint, by de
 
 // A click; `double`, a double-click: a second press and release at the same point, 0.1 s after
 // the first release (buttonUp's wait), carrying click count 2, as a person's second click does.
-// Stop after the first click ends it there, as a click that happened (ADR-0019).
-func press(_ point: CGPoint, double: Bool = false) {
-    post(.leftMouseDown, point)
+// Stop after the first click ends it there, as a click that happened (ADR-0019). `right`, a
+// click with the right button, held as long as a left one (ADR-0024).
+func press(_ point: CGPoint, double: Bool = false, right: Bool = false) {
+    post(right ? .rightMouseDown : .leftMouseDown, point)
     usleep(70_000)
-    guard double else { return complete("click", at: point) }
+    guard double else { return complete(right ? "right-click" : "click", at: point) }
     buttonUp(point)
     obeySignal()
     if let why = stopped() {
@@ -853,10 +858,11 @@ case "plugin-editor":
     guard arguments.count == 3 else { fail("usage: device-ui plugin-editor <title>") }
     printEditor(arguments[2])
 case "click-editor", "drag-editor":
-    let numbers = arguments.dropFirst(3).compactMap { Double($0) }
     let dragging = arguments[1] == "drag-editor"
-    guard arguments.count == (dragging ? 9 : 7), numbers.count == arguments.count - 3
-    else { fail("usage: device-ui click-editor <title> <x> <y> <w> <h> | drag-editor <title> <x> <y> <w> <h> <dx> <dy>") }
+    let right = !dragging && arguments.count == 8 && arguments[7] == "right"
+    let numbers = arguments.dropFirst(3).prefix(dragging ? 6 : 4).compactMap { Double($0) }
+    guard arguments.count == (dragging ? 9 : right ? 8 : 7), numbers.count == (dragging ? 6 : 4)
+    else { fail("usage: device-ui click-editor <title> <x> <y> <w> <h> [right] | drag-editor <title> <x> <y> <w> <h> <dx> <dy>") }
     requireUnlocked()
     let (id, point) = editorPoint(arguments[2], numbers[0], numbers[1], CGSize(width: numbers[2], height: numbers[3]))
     if dragging {
@@ -866,7 +872,7 @@ case "click-editor", "drag-editor":
         drag(point, by: delta)
     } else {
         aim(id, point)
-        press(point)
+        press(point, right: right)
     }
 case "drag":
     let numbers = arguments.dropFirst(3).prefix(4).compactMap { Double($0) }
@@ -905,7 +911,7 @@ case "click-drag":
     clickDrag(id, click: click, gapMs: numbers[2], point, by: delta, hold: hold)
 default:
     fail("usage: device-ui window | windows | device <title> | text <png> | crop <png> <width> <x> <y> <w> <h> <out> | hover <window> <x> <y> | click <window> <x> <y> [double [<ms> <dx> <dy> <clicks>] | shift] | "
-        + "plugin-window state|open|close <device> | plugin-editor <title> | click-editor <title> <x> <y> <w> <h> | "
+        + "plugin-window state|open|close <device> | plugin-editor <title> | click-editor <title> <x> <y> <w> <h> [right] | "
         + "drag <window> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | "
         + "click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | drag-editor <title> <x> <y> <w> <h> <dx> <dy>")
 }

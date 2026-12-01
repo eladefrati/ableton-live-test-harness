@@ -805,7 +805,7 @@ function fakePluginMachine({ open = false, shown = [EDITOR] } = {}) {
       if (!next) throw new DeviceUiError(`The plug-in window ${title} isn't on screen`);
       return next;
     },
-    clickEditor: async (title, x, y, size) => { calls.push(["click", title, x, y, size]); },
+    clickEditor: async (title, x, y, size, ...button) => { calls.push(["click", title, x, y, size, ...button]); },
     dragEditor: async (title, x, y, size, dx, dy) => { calls.push(["drag", title, x, y, size, dx, dy]); },
     frontmost: async () => "com.example.terminal",
     giveBack: async (id) => { calls.push(["give back", id]); },
@@ -988,14 +988,22 @@ test("a held drag whose hold or second move a drag can't make is refused before 
   assert.equal(system.calls.length, 0);
 });
 
-test("a plug-in's window refuses a double-click and a Shift-click before the pointer moves", async () => {
+test("a plug-in's window refuses a double-click, a Shift-click and a right that isn't true or false before the pointer moves", async () => {
   const system = fakePluginMachine();
   const window = await openPluginWindow(pluginLive(), PLUGIN, system);
   const before = system.calls.length;
-  for (const options of [{ double: true }, { shift: true }, { double: { ms: 400 } }]) {
-    await assert.rejects(window.press("Button", options), /takes a plain click only, not a double-click or a Shift-click \(ADR-0019, ADR-0023\)\. Not clicked/);
+  for (const options of [{ double: true }, { shift: true }, { double: { ms: 400 } }, { right: true, double: true }, { right: "yes" }]) {
+    await assert.rejects(window.press("Button", options), /takes a plain click or \{ right: true \}, not a double-click or a Shift-click \(ADR-0019, ADR-0023, ADR-0024\)\. Not clicked/);
   }
   assert.equal(system.calls.length, before);
+});
+
+test("a right-click in the editor goes to the helper as a click with the right button; right false is a plain click", async () => {
+  const system = fakePluginMachine();
+  const window = await openPluginWindow(pluginLive(), PLUGIN, system);
+  await window.press("Button", { right: true });
+  await window.press("Button", { right: false });
+  assert.deepEqual(clicks(system), [["click", "Plugin/1-MIDI", 100, 40, [400, 120], "right"], ["click", "Plugin/1-MIDI", 100, 40, [400, 120]]]);
 });
 
 test("a plug-in's window refuses a held drag before the pointer moves", async () => {

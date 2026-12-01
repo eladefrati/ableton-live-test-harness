@@ -40,6 +40,7 @@
 //   const editor = await openPluginWindow(live, { track, device, size: [400, 120],
 //     controls: { Button: { x: 100, y: 40 } } });
 //   await editor.press("Button");
+//   await editor.press("Button", { right: true });  // a right-click (ADR-0024)
 //   await editor.drag("Button", { right: -60 });   // a horizontal slider; { up: 40 } a knob
 //   await editor.capture("/path/to/editor.png");   // the editor, without Live's title bar;
 //                                                  // resolves with its size: { w, h }
@@ -540,7 +541,8 @@ const machine = {
   // editor are; a click in the editor.
   pluginWindow: async (action, device) => JSON.parse(await helper("plugin-window", action, device)).open,
   editor: async (title) => JSON.parse(await helper("plugin-editor", title)),
-  clickEditor: (title, x, y, [w, h]) => helper("click-editor", title, x, y, w, h),
+  // `button`: "right" for a right-click (ADR-0024), or none for a left click.
+  clickEditor: (title, x, y, [w, h], ...button) => helper("click-editor", title, x, y, w, h, ...button),
   dragEditor: (title, x, y, [w, h], dx, dy) => helper("drag-editor", title, x, y, w, h, dx, dy),
   frontmost: () => mac.frontmostApp(),
   // Escape, which closes an open menu: `escape` brings Live to the front first, calling
@@ -1033,12 +1035,17 @@ class PluginWindow {
   }
 
   // Clicks a control. The helper clicks only if the editor is this.size, the point inside it
-  // and the window topmost there, checked just before the click. A double-click and a
-  // Shift-click are for Live's window only (ADR-0019, ADR-0023).
+  // and the window topmost there, checked just before the click. { right: true } clicks with
+  // the right button (ADR-0024); a menu that opens stays open, so open a context menu with
+  // contextMenu instead. A double-click and a Shift-click are for Live's window only (ADR-0019,
+  // ADR-0023).
   async press(name, options) {
-    if (options !== undefined) throw new DeviceUiError(`A plug-in's window takes a plain click only, not a double-click or a Shift-click (ADR-0019, ADR-0023). Not clicked`);
+    const { right, ...other } = options ?? {};
+    if (Object.keys(other).length || (right !== undefined && typeof right !== "boolean")) {
+      throw new DeviceUiError(`A plug-in's window takes a plain click or { right: true }, not a double-click or a Shift-click (ADR-0019, ADR-0023, ADR-0024). Not clicked`);
+    }
     const [x, y] = await this.aim(name);
-    await this.system.clickEditor(this.title, x, y, this.size);
+    await this.system.clickEditor(this.title, x, y, this.size, ...(right ? ["right"] : []));
   }
 
   // Drags a control by { up, right } whole points with the button down (ADR-0013). The helper

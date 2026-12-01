@@ -265,6 +265,18 @@ text.
   glow, the click guard doesn't skip it. A point under the pill is refused, with an error
   that names the pill.
 
+### Context menus in a plug-in's window
+
+Measured in Live 13.0b28 on macOS 26.7.1, on an Intel Mac at 2 pixels per point with other
+CPU-heavy work running, on a JUCE editor that calls `popUpContextMenu` from its right
+mouse-down (ADR-0024).
+
+- A right press and its release 70 ms later at one point open the menu as a window of
+  Live's at layer 101, and leave it open. Its corner was 1 point right of the point and 6
+  above it, so the pointer rests inside the menu, above its first row.
+- With the menu open, Live answered OSC in 18 to 90 ms and Accessibility
+  (`device-ui plugin-editor`) in 0.3 to 0.7 s.
+
 ## Stop, the stop key, and the window server
 
 ### Stop

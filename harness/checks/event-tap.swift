@@ -4,7 +4,8 @@
 //   event-tap
 //
 // Prints {"ready": true} once the tap is in place, then one line per pointer move, button
-// down, drag or button up: {"type": "move" | "down" | "drag" | "up", "x", "y", "dx", "dy",
+// down, drag or button up, the right button's as "right-down" and "right-up": {"type": "move"
+// | "down" | "drag" | "up" | "right-down" | "right-up", "x", "y", "dx", "dy",
 // "pid", "at"}, the event's position in points from the screen's top left, its delta fields,
 // the process that posted it (0 for a real mouse) and when it was seen, in ms; and
 // {"disabled": true, "at"} each time the system turned the tap off, which it then turns on
@@ -21,7 +22,8 @@ import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
-let TYPES: [CGEventType: String] = [.mouseMoved: "move", .leftMouseDown: "down", .leftMouseDragged: "drag", .leftMouseUp: "up"]
+let TYPES: [CGEventType: String] = [.mouseMoved: "move", .leftMouseDown: "down", .leftMouseDragged: "drag", .leftMouseUp: "up",
+                                    .rightMouseDown: "right-down", .rightMouseUp: "right-up"]
 let CHECK = getppid()
 
 func printJSON(_ value: [String: Any]) {

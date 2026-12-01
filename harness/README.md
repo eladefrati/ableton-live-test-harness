@@ -225,6 +225,9 @@ projects whose checks it runs beside it.
   with these methods:
 
   - `press(name)` clicks a control. A double-click or a Shift-click throws.
+  - `press(name, {right: true})` right-clicks a control: the right button pressed and
+    released 70 ms later, after the same checks (ADR-0024). A menu it opens stays open, so
+    open a context menu with `contextMenu` instead.
   - `drag(name, {up, right})` turns a control (ADR-0013). Plug-in windows are mainly what
     dragging is for, as Live's own devices are set over OSC. It makes one move only, and a
     held drag throws.
@@ -459,16 +462,16 @@ projects whose checks it runs beside it.
   what Stop on the pill of `computer-use-overlay.swift` and its stop key do, with real mouse
   events. It runs only on the click host, with no Live, and takes about 290 s. Its cases are
   listed at the top of the file.
-- `checks/editor-guards.js`: checks what the helper's `click-editor` and `drag-editor`
-  refuse. `pointer-guards.js` can't run them, since they take only a plug-in window of
-  Live's (ADR-0008). In Live, the check adds an audio track with Apple's AUDelay, opens its
+- `checks/editor-guards.js`: checks what the helper's `click-editor`, its right-click
+  (`right`) included, and `drag-editor` refuse. `pointer-guards.js` can't run them, since
+  they take only a plug-in window of Live's (ADR-0008). In Live, the check adds an audio track with Apple's AUDelay, opens its
   window, and runs the helper against the editor's Dry/Wet Mix slider, with a click token as
   a run's helpers have. It runs the helper once for each command in each case. It compares
   the helper's exit status and error, the mouse events the helper posted
   (`checks/event-tap.swift`, a listen-only event tap), and Dry/Wet Mix, read over OSC.
-  A click and a drag reach the editor, under the overlay's glow too, and the drag moves the
-  slider as measured. Each command is refused, posting nothing and leaving the value as it
-  was, in these cases:
+  A click, a right-click and a drag reach the editor, under the overlay's glow too, and the
+  drag moves the slider as measured. Each command is refused, posting nothing and leaving the
+  value as it was, in these cases:
 
   - a window of another app over the point
   - an editor that isn't the size given, by its width or by its height
@@ -495,7 +498,7 @@ projects whose checks it runs beside it.
   - an editor with other than one group in its window
 
   The check takes the pointer, so it runs only on the click host, with Live open. It brings
-  Live to the front, deletes its track at the end, and takes about 80 s.
+  Live to the front, deletes its track at the end, and takes about 140 s.
 - `checks/video-record.js [--out <folder>]`: checks `video.js` and its helper in Live. It
   plays Live, so that its window changes, and makes these videos:
 

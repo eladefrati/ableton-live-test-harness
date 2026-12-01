@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-// Checks what device-ui.swift's click-editor and drag-editor refuse (ADR-0008), in Live, on
+// Checks what device-ui.swift's click-editor, its right-click (ADR-0024) included, and
+// drag-editor refuse (ADR-0008), in Live, on
 // the editor of Apple's AUDelay, which every Mac has. pointer-guards.js can't run these two,
 // because they take only a plug-in window of Live's, whose editor they read from Live through
 // Accessibility. The check adds an audio track with AUDelay, opens its window, and runs the
@@ -76,21 +77,24 @@ const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A coordinate as the helper writes it: Swift's Double, with ".0" for a whole number.
 const swift = (n) => (Number.isInteger(n) ? `${n}.0` : String(n));
 const BY_STOP = "harness-computer-use was stopped from its pill: this run clicks no more, and the helper held no button";
-const USAGE = "usage: device-ui click-editor <title> <x> <y> <w> <h> | drag-editor <title> <x> <y> <w> <h> <dx> <dy>";
+const USAGE = "usage: device-ui click-editor <title> <x> <y> <w> <h> [right] | drag-editor <title> <x> <y> <w> <h> <dx> <dy>";
 
-// The helper's arguments for a command at the point `at` of the editor, in points from its
-// top left, with the editor's `size` and, for a drag, the distance `drag` ([dx, dy]).
+// The helper's arguments for a command ("click", "right" for a right-click, or "drag") at the
+// point `at` of the editor, in points from its top left, with the editor's `size` and, for a
+// drag, the distance `drag` ([dx, dy]).
 function commandLine(command, title, { at = SLIDER, size = SIZE, drag = DRAG } = {}) {
   const numbers = [at.x, at.y, ...size, ...(command === "drag" ? drag : [])];
-  return [`${command}-editor`, title, ...numbers.map(String)];
+  return [command === "drag" ? "drag-editor" : "click-editor", title, ...numbers.map(String), ...(command === "right" ? ["right"] : [])];
 }
+// How a command is named in the check's report.
+const named = (command) => (command === "right" ? "click-editor right" : `${command}-editor`);
 
-const BOTH = ["click", "drag"];
+const ALL = ["click", "right", "drag"];
 // A refusal: no event, the value unchanged.
 const refused = (stderr) => ({ status: 1, stderr, events: "none", value: "same" });
 const outside = (name, at) => ({
   name: `a point ${name} is refused`,
-  commands: BOTH,
+  commands: ALL,
   args: (command, the) => commandLine(command, the.title, { at: at(the) }),
   ...refused((the) => {
     const { x, y } = at(the);
@@ -100,7 +104,7 @@ const outside = (name, at) => ({
 const DISTANCE = (dx, dy) => new RegExp(`^${literal(`A drag moves whole points, at least 1 on its longer axis and at most ${MAX_DRAG} on either, not ${swift(dx)}, ${swift(dy)}`)}$`);
 const wrongSize = (name, size) => ({
   name: `an editor that isn't the size given is refused, ${name}`,
-  commands: BOTH,
+  commands: ALL,
   args: (command, the) => commandLine(command, the.title, { size }),
   ...refused((the) => new RegExp(`^${literal(`The editor of ${the.title} is ${swift(SIZE[0])} x ${swift(SIZE[1])} points, not ${swift(size[0])} x ${swift(size[1])}`)}$`)),
 });
@@ -128,16 +132,16 @@ const distance = (name, drag) => ({
 // the screen, and the point aimed at, `px`, `py`.
 const CASES = [
   {
-    name: "a click and a drag reach the editor",
-    commands: BOTH,
+    name: "a click, a right-click and a drag reach the editor",
+    commands: ALL,
     args: (command, the) => commandLine(command, the.title),
     status: 0,
     events: (command) => command,
     value: (command) => (command === "drag" ? "dragged" : "any"),
   },
   {
-    name: "a click and a drag reach the editor under harness-computer-use's border, whose windows the guard skips",
-    commands: BOTH,
+    name: "a click, a right-click and a drag reach the editor under harness-computer-use's border, whose windows the guard skips",
+    commands: ALL,
     setup: async (the, rig) => {
       const overlay = await showOverlay(rig.binaries.overlay);
       return () => overlay.end();
@@ -149,7 +153,7 @@ const CASES = [
   },
   {
     name: "a window of another app over the point is refused, and the helper names it",
-    commands: BOTH,
+    commands: ALL,
     setup: async (the, rig) => {
       const target = await showTarget(rig.binaries.target, [the.px - 20, the.py - 20, 40, 40]);
       the.over = target.window;
@@ -163,7 +167,7 @@ const CASES = [
   },
   {
     name: "a window that comes over the point during the hover gets no button event, and the helper names it",
-    commands: BOTH,
+    commands: ALL,
     // The tap suspends the helper at the hover's first move, which is off the point
     // (device-ui.swift).
     setup: async (the, rig) => {
@@ -217,7 +221,7 @@ const CASES = [
   },
   {
     name: "a plug-in window that isn't open is refused",
-    commands: BOTH,
+    commands: ALL,
     setup: async (the, rig) => {
       await rig.plugin.close();
       return () => rig.plugin.setOpen(true);
@@ -227,7 +231,7 @@ const CASES = [
   },
   {
     name: "a run that was stopped, its token gone, posts nothing",
-    commands: BOTH,
+    commands: ALL,
     setup: async () => {
       fs.rmSync(TOKEN);
     },
@@ -239,14 +243,14 @@ const CASES = [
   },
   {
     name: "a coordinate that is no number is refused",
-    commands: BOTH,
+    commands: ALL,
     args: (command, the) => commandLine(command, the.title).map((arg, i) => (i === 2 ? "left" : arg)),
     ...refused(() => new RegExp(`^${literal(USAGE)}$`)),
   },
   // Last, because the cover stays up about 5 s after the last notification.
   {
     name: "a notification's cover over the screen for longer than the helper waits is refused",
-    commands: BOTH,
+    commands: ALL,
     setup: async () => {
       await notify();
       await sleep(BANNER_WAIT_MS);
@@ -374,6 +378,7 @@ const near = (a, b) => Math.abs(a - b) < 0.01;
 function expectedEvents(kind, the) {
   const [x, y] = [the.px, the.py];
   if (kind === "click") return [{ type: "down", x, y }, { type: "up", x, y }];
+  if (kind === "right") return [{ type: "right-down", x, y }, { type: "right-up", x, y }];
   if (kind === "drag") return [{ type: "down", x, y }, { type: "drag", x: x + DRAG[0], y: y + DRAG[1], dx: DRAG[0], dy: DRAG[1] }, { type: "up" }];
   if (kind === "moves") return [{ type: "move", x: x - 15, y: y - 10 }, { type: "move", x, y }];
   return [];
@@ -456,7 +461,7 @@ async function main() {
     for (const test of CASES) {
       for (const command of test.commands) {
         // A case that can't be run fails, and the next is run.
-        report(`${command}-editor: ${test.name}`, await failures(test, command, rig).catch((error) => [`the case couldn't run: ${error.message}`]));
+        report(`${named(command)}: ${test.name}`, await failures(test, command, rig).catch((error) => [`the case couldn't run: ${error.message}`]));
       }
     }
   } finally {
