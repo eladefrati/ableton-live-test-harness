@@ -121,7 +121,7 @@ and check results. A project has it only once its own ADR adopts it. To use it:
 presses a device's controls with real mouse events, a double-click and a Shift-click too
 (ADR-0019), and a double-click at a given gap and offset (ADR-0023), and picks an item from a chooser's menu (ADR-0014). It drags a device's controls
 to turn them by whole points, also held still between two moves, and soon after a click on another control (ADR-0013,
-ADR-0021, ADR-0022). In a plug-in's own window it right-clicks a control too, and picks a row of the context menu that opens (ADR-0024).
+ADR-0021, ADR-0022). In a plug-in's own window it right-clicks a control too, and picks a row of the context menu that opens, or holds it open for a time and closes it (ADR-0024).
 Dragging is mainly for a plug-in's editor. Live's own devices are set over OSC, and Auto
 Filter's knobs turn one of their 126 steps per point up. `device-ui.js` also reads the text a device's
 panel shows and captures the panel. It does all of this on the unmodified build. A Max device's

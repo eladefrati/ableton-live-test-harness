@@ -236,6 +236,13 @@ projects whose checks it runs beside it.
     right-click was posted, closes the menu with Escape, after Stop as `ui.choose` does. A
     menu drawn inside the editor isn't found. Read what the row did from Live afterwards, and
     poll for it: a row's parameter can take a second or more to read back (`live-notes.md`).
+  - `contextMenu(name, {hold})` right-clicks a control and keeps the context menu that opens
+    open until `hold` ms (a whole number, 1 to 10000) after the right-click, clicking no row.
+    Then the helper, if the menu is still open and Live in front, posts Escape and waits 2 s
+    at most for the menu to go (`close-menu`). It resolves with `{openMs}`, the time from the
+    right-click to the Escape, which a busy Mac makes longer than `hold`: a menu first seen
+    after that time is closed at once. A menu that closed during the hold fails the call.
+    Stop during the hold ends it at once and closes the menu.
   - `drag(name, {up, right})` turns a control (ADR-0013). Plug-in windows are mainly what
     dragging is for, as Live's own devices are set over OSC. It makes one move only, and a
     held drag throws.

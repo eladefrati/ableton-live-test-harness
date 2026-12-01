@@ -1303,17 +1303,28 @@ test("an opening click of choose that fails without done types nothing", async (
 
 // A plug-in's window whose control opens a native context menu on a right-click (ADR-0024): a
 // window of its own over the editor, at layer 101, until a click on a row or Escape closes it.
-// `stays` keeps it listed after Escape; `closesAfter` closes it by itself after that many reads
-// of the window list.
-function contextMenuMachine(rows, { opens = true, stays = false, closesAfter = Infinity } = {}) {
+// closeMenu waits to its time as the helper does, failing as the helper does when the run is
+// stopped meanwhile, when the menu has closed by itself (`closesBy`), or when it stays open after
+// Escape (`stays`).
+function contextMenuMachine(rows, { opens = true, stays = false, closesBy = false } = {}) {
   const system = fakePluginMachine();
   const menu = { id: 9, title: "", layer: 101, x: 140, y: 119, w: 88, h: 122 };
   const plugin = { id: EDITOR.id, title: "Plugin/1-MIDI", layer: 3, x: EDITOR.x, y: EDITOR.y, w: EDITOR.w, h: EDITOR.h };
-  let [open, reads] = [false, 0];
+  let open = false;
   Object.assign(system, {
-    windows: async () => {
-      if (open && ++reads > closesAfter) open = false;
-      return open ? [menu, plugin] : [plugin];
+    windows: async () => (open ? [menu, plugin] : [plugin]),
+    closeMenu: async (id, at) => {
+      system.calls.push(["close menu", id]);
+      while (Date.now() < at) {
+        if (system.stopped()) throw new DeviceUiError(`${system.stopped()}, and the helper held no button`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      if (closesBy) open = false;
+      if (!open) throw new DeviceUiError(`The menu ${id} isn't open`);
+      const escapedAt = Date.now();
+      if (stays) throw new DeviceUiError(`The menu ${id} was still open 2000 ms after Escape`);
+      open = false;
+      return { escapedAt };
     },
     read: async (id) => { system.calls.push(["read", id]); return { width: 640, lines: [] }; },
     readScreen: async (rect) => { system.calls.push(["read screen", rect]); return { width: 176, lines: rows }; },
@@ -1403,6 +1414,54 @@ test("Stop that catches contextMenu's right-click with only its release left: it
   system.clickEditor = async (...args) => { await clickEditor(...args); stop(); throw happened(); };
   await assert.rejects((await openPluginWindow(pluginLive(), PLUGIN_MENU, system)).contextMenu("Button", "Wander"), isHappened);
   assert.equal(system.calls.at(-1), "escapeIfInFront");
+});
+
+test("contextMenu with hold has the helper close the menu that long after the right-click, clicks no row, and resolves with the time to the Escape", async () => {
+  const system = contextMenuMachine(MENU_ROWS);
+  const started = Date.now();
+  const { openMs } = await (await openPluginWindow(pluginLive(), PLUGIN_MENU, system)).contextMenu("Button", { hold: 250 });
+  assert.ok(openMs >= 250 && openMs < 350, `${openMs}`);
+  assert.ok(Date.now() - started >= 250);
+  assert.deepEqual(clicks(system), [["click", "Plugin/1-MIDI", 100, 40, [400, 120], "right"]]);
+  assert.deepEqual(system.calls.filter((call) => call[0] === "close menu"), [["close menu", 9]]);
+  assert.equal(system.calls.includes("escape"), false);
+  assert.equal(system.calls.some((call) => call[0] === "read" || call[0] === "read screen"), false);
+});
+
+test("contextMenu with hold refuses a hold that isn't whole ms from 1 to 10000, and anything else, before anything is clicked", async () => {
+  const system = contextMenuMachine(MENU_ROWS);
+  const window = await openPluginWindow(pluginLive(), PLUGIN_MENU, system);
+  const before = system.calls.length;
+  for (const what of [{ hold: 0 }, { hold: 10001 }, { hold: 1.5 }, { hold: "2000" }, { hold: 2000, then: 1 }, {}, null]) {
+    await assert.rejects(window.contextMenu("Button", what), /needs the row's text, or \{ hold \} in whole ms from 1 to 10000\. Not clicked/);
+  }
+  assert.equal(system.calls.length, before);
+});
+
+test("contextMenu with hold fails when the menu closed by itself during the hold, or is still open after the helper's Escape, and types Escape after either", async () => {
+  const gone = contextMenuMachine(MENU_ROWS, { closesBy: true });
+  await assert.rejects((await openPluginWindow(pluginLive(), PLUGIN_MENU, gone)).contextMenu("Button", { hold: 50 }), /The menu 9 isn't open/);
+  assert.equal(gone.calls.at(-1), "escape");
+  const stays = contextMenuMachine(MENU_ROWS, { stays: true });
+  await assert.rejects((await openPluginWindow(pluginLive(), PLUGIN_MENU, stays)).contextMenu("Button", { hold: 20 }), /still open 2000 ms after Escape/);
+  assert.equal(stays.calls.at(-1), "escape");
+});
+
+test("contextMenu with hold refuses when no menu opens", async () => {
+  const system = contextMenuMachine(MENU_ROWS, { opens: false });
+  await assert.rejects((await openPluginWindow(pluginLive(), PLUGIN_MENU, system)).contextMenu("Button", { hold: 20 }), /No menu opened over Button\. Not held/);
+});
+
+test("Stop during contextMenu's hold ends the helper's wait and closes the menu only if Live is in front, without bringing Live forward", async () => {
+  const system = contextMenuMachine(MENU_ROWS);
+  const stop = stoppable(system);
+  const window = await openPluginWindow(pluginLive(), PLUGIN_MENU, system);
+  setTimeout(stop, 400);
+  const started = Date.now();
+  await assert.rejects(window.contextMenu("Button", { hold: 5000 }), /stopped from its pill: this run clicks no more, and the helper held no button/);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(system.calls.at(-1), "escapeIfInFront");
+  assert.equal(system.calls.includes("escape"), false);
 });
 
 test("choose keeps its failure, with a warning, when Escape fails too", async () => {
@@ -1848,6 +1907,30 @@ test("the helper refuses a click-drag whose wait isn't whole ms from 1 to 2000 o
 
 // As above, for a timed double-click (ADR-0023): its wait, its offset and its click count are
 // refused before any event.
+test("the helper's close-menu refuses a time more than 10 s ahead, a window that isn't an open menu of Live's, and bad arguments, posting nothing", { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async () => {
+  const helper = await tools.helperBinary(path.join(__dirname, "..", "device-ui.swift"));
+  await assert.rejects(tools.run(helper, ["close-menu", 9, Date.now() + 10500]), /close-menu's time is at most 10000 ms ahead/);
+  await assert.rejects(tools.run(helper, ["close-menu", -1, Date.now()]), /The menu -1 isn't open/);
+  for (const args of [["9"], ["x", Date.now()], [9, "soon"]]) {
+    await assert.rejects(tools.run(helper, ["close-menu", ...args]), /usage: device-ui close-menu <window> <at>/);
+  }
+});
+
+test("the helper's close-menu stopped during its wait posts no Escape and exits 3", { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async () => {
+  const helper = await tools.helperBinary(path.join(__dirname, "..", "device-ui.swift"));
+  const token = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "close-menu-")), "token");
+  fs.writeFileSync(token, "");
+  try {
+    const started = Date.now();
+    const ran = tools.run(helper, ["close-menu", -1, Date.now() + 3000], { env: { ...process.env, HARNESS_COMPUTER_USE_TOKEN: token } });
+    setTimeout(() => fs.rmSync(token), 500);
+    await assert.rejects(ran, (error) => error.cause?.code === 3 && /stopped from its pill: this run clicks no more, and the helper held no button/.test(error.message));
+    assert.ok(Date.now() - started < 2000);
+  } finally {
+    fs.rmSync(path.dirname(token), { recursive: true, force: true });
+  }
+});
+
 test("the helper refuses a timed double-click whose wait, offset or click count is outside its limits", { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async () => {
   const helper = await tools.helperBinary(path.join(__dirname, "..", "device-ui.swift"));
   for (const ms of [0, 2001, 400.5]) {

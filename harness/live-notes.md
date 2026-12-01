@@ -286,6 +286,11 @@ mouse-down (ADR-0024).
   refused.
 - A row clicked in the menu set the plug-in's parameter, which read back over OSC 0.68 to
   1.4 s after `contextMenu` returned. A check polls for it.
+- Escape typed through System Events (`typeInLive`) closed the menu 0.85 to 1.8 s after it
+  was asked for. The helper's `close-menu`, which waits to its time itself and posts Escape
+  as a key event, posted it 0.18 to 0.56 s past a hold of 2 or 4 s, counted from when the
+  right-click's helper had returned. The plug-in, counting from the right-click's press,
+  measured its menu open 0.44 to 0.54 s longer than that.
 
 ## Stop, the stop key, and the window server
 

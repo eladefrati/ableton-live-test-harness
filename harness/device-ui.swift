@@ -42,6 +42,12 @@
 //                                     down and the pointer still for <ms> after that move, then
 //                                     moves it by <dx2>, <dy2> more before the release
 //                                     (ADR-0021)
+//   device-ui close-menu <window> <at>
+//                                     waits until <at>, ms since 1970, then, if the menu
+//                                     window <window> of Live's is still on screen with Live
+//                                     frontmost, posts Escape and waits up to 2 s for the menu
+//                                     to go, and prints {"escapedAt"}: when Escape was posted,
+//                                     ms since 1970 (ADR-0024)
 //   device-ui click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>]
 //                                     clicks <cx> <cy>, then, <ms> after the click's release,
 //                                     drags from <x> <y> as drag does, with no hover there, and
@@ -64,7 +70,7 @@
 // timed double-click's first click, had happened.
 //
 // Once the run is stopped (ADR-0012), hover, click and drag post nothing but the release of a
-// button this helper holds, and exit 3 saying so. The run counts as stopped unless the helper
+// button this helper holds, and exit 3 saying so; close-menu posts no Escape, and exits 3 too. The run counts as stopped unless the helper
 // can tell that it wasn't: the click token named in HARNESS_COMPUTER_USE_TOKEN can be read,
 // and its folder written to. A run that has ended counts as stopped too, whatever became of
 // its token, since the helper posts only while the process that started it is still its parent.
@@ -78,6 +84,7 @@
 // helper that fails, or is sent SIGINT, SIGQUIT, SIGTERM or SIGHUP, while it holds the button
 // or Shift releases them before it ends: by that signal, or with status 131 after SIGQUIT.
 
+import AppKit
 import ApplicationServices
 import Foundation
 import Vision
@@ -767,6 +774,48 @@ func timedDouble(_ id: Int, _ point: CGPoint, second: CGPoint, gapMs: Double, cl
     printJSON(["gapMs": Double(pressed - released) / 1_000_000, "clicks": clicks])
 }
 
+// The furthest close-menu's time may lie ahead, in ms: the longest hold of a context menu
+// (ADR-0024), as device-ui.js holds it.
+let MAX_MENU_HOLD_MS = 10000.0
+// How long close-menu waits for the menu to go after Escape, in ms.
+let MENU_GONE_MS = 2000.0
+let ESCAPE_KEY: CGKeyCode = 53
+
+// Live's window `id`, if it is on screen above layer 0, as a menu is.
+func liveMenu(_ id: Int) -> [String: Any]? {
+    clickableWindows().first { isLive($0) && number($0) == id && ($0[kCGWindowLayer as String] as? Int ?? 0) > 0 }
+}
+
+// Closes the context menu `id` at `at`, ms since 1970 on the system's clock, which the run reads
+// too (ADR-0024). The wait is in the helper, so that the menu closes at the time given, not a
+// helper's start or an osascript's later. Stop during the wait ends it as stopped, and the run
+// closes the menu. Then, unless the menu has gone or Live isn't frontmost, which a key would
+// not reach, it posts Escape's press and release, and waits for the menu to go.
+func closeMenu(_ id: Int, at: Double) {
+    let ahead = at - Date().timeIntervalSince1970 * 1000
+    guard at.isFinite, ahead <= MAX_MENU_HOLD_MS
+    else { fail("close-menu's time is at most \(Int(MAX_MENU_HOLD_MS)) ms ahead, not \(at)") }
+    if ahead > 0 { waitUntil(DispatchTime.now().uptimeNanoseconds + UInt64(ahead * 1_000_000), onStop: halt) }
+    guard let menu = liveMenu(id) else { fail("The menu \(id) isn't open") }
+    let pid = menu[kCGWindowOwnerPID as String] as? Int ?? -1
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid)
+    else { fail("Live isn't frontmost, so Escape would not reach the menu \(id)") }
+    obeySignal()
+    if let why = stopped() { halt(why) }
+    let source = CGEventSource(stateID: .hidSystemState)
+    guard let down = CGEvent(keyboardEventSource: source, virtualKey: ESCAPE_KEY, keyDown: true),
+          let up = CGEvent(keyboardEventSource: source, virtualKey: ESCAPE_KEY, keyDown: false)
+    else { fail("Cannot create a key event") }
+    down.post(tap: .cghidEventTap)
+    let escaped = Date().timeIntervalSince1970 * 1000
+    up.post(tap: .cghidEventTap)
+    let deadline = Date().addingTimeInterval(MENU_GONE_MS / 1000)
+    // Also keeps the key's release from being the helper's last event, which would be lost.
+    repeat { usleep(20_000) } while liveMenu(id) != nil && Date() < deadline
+    if liveMenu(id) != nil { fail("The menu \(id) was still open \(Int(MENU_GONE_MS)) ms after Escape") }
+    printJSON(["escapedAt": escaped])
+}
+
 // Within this of a size counts as that size, since Accessibility reports whole points.
 let SIZE_TOLERANCE = 0.5
 
@@ -890,6 +939,10 @@ case "drag":
     requireUnlocked()
     aim(id, point)
     drag(point, by: delta, hold: hold)
+case "close-menu":
+    guard arguments.count == 4, let id = Int(arguments[2]), let at = Double(arguments[3])
+    else { fail("usage: device-ui close-menu <window> <at>") }
+    closeMenu(id, at: at)
 case "click-drag":
     let numbers = arguments.dropFirst(3).prefix(7).compactMap { Double($0) }
     let holding = arguments.dropFirst(11).compactMap { Double($0) }
@@ -913,5 +966,6 @@ default:
     fail("usage: device-ui window | windows | device <title> | text <png> | crop <png> <width> <x> <y> <w> <h> <out> | hover <window> <x> <y> | click <window> <x> <y> [double [<ms> <dx> <dy> <clicks>] | shift] | "
         + "plugin-window state|open|close <device> | plugin-editor <title> | click-editor <title> <x> <y> <w> <h> [right] | "
         + "drag <window> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | "
-        + "click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | drag-editor <title> <x> <y> <w> <h> <dx> <dy>")
+        + "click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | drag-editor <title> <x> <y> <w> <h> <dx> <dy> | "
+        + "close-menu <window> <at>")
 }

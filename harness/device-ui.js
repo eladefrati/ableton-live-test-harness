@@ -42,6 +42,9 @@
 //   await editor.press("Button");
 //   await editor.press("Button", { right: true });  // a right-click (ADR-0024)
 //   await editor.contextMenu("Button", "Item");     // a row of the menu a right-click opens
+//   await editor.contextMenu("Button", { hold: 2000 });
+//                                                  // that menu held open 2 s, closed with
+//                                                  // Escape; resolves with { openMs }
 //   await editor.drag("Button", { right: -60 });   // a horizontal slider; { up: 40 } a knob
 //   await editor.capture("/path/to/editor.png");   // the editor, without Live's title bar;
 //                                                  // resolves with its size: { w, h }
@@ -558,6 +561,10 @@ const machine = {
   // `button`: "right" for a right-click (ADR-0024), or none for a left click.
   clickEditor: (title, x, y, [w, h], ...button) => helper("click-editor", title, x, y, w, h, ...button),
   dragEditor: (title, x, y, [w, h], dx, dy) => helper("drag-editor", title, x, y, w, h, dx, dy),
+  // Closes Live's menu window `windowId` with Escape at `at` (Date.now()'s clock), if it is still
+  // open with Live in front, and waits for it to go (ADR-0024): { escapedAt }, when Escape was
+  // posted.
+  closeMenu: async (windowId, at) => JSON.parse(await helper("close-menu", windowId, at)),
   frontmost: () => mac.frontmostApp(),
   // Escape, which closes an open menu: `escape` brings Live to the front first, calling
   // `refuse` before that and before it types; `escapeIfInFront` types it only if Live is in
@@ -580,8 +587,9 @@ const machine = {
   },
 };
 
-// The system's calls that move the pointer or press its button.
-const POINTER_CALLS = ["hover", "click", "drag", "clickDrag", "doubleClick", "clickEditor", "dragEditor"];
+// The system's calls that move the pointer or press its button, and closeMenu, which posts a
+// key as the helper's pointer calls post their events.
+const POINTER_CALLS = ["hover", "click", "drag", "clickDrag", "doubleClick", "clickEditor", "dragEditor", "closeMenu"];
 // Every call of the machine, by name. A test requires each to be classified.
 const MACHINE_CALLS = Object.keys(machine);
 
@@ -694,9 +702,10 @@ const MENU_WAIT_MS = 2000;
 
 // Opens a menu with `opening`, the click on the control that opens it, finds the menu as the
 // first window of Live's above layer 0 that wasn't listed before that click, and hands it to
-// `use` (ADR-0014, ADR-0024), with { click, closed }. `click(opens, post)` posts a click with
-// `post`, which leaves the menu open if `opens`, else closed; `closed()` says the menu has gone
-// some other way. Whatever fails once the opening click was posted, while the menu is open, it
+// `use` (ADR-0014, ADR-0024), with { click, closed, clicked }. `click(opens, post)` posts a click
+// with `post`, which leaves the menu open if `opens`, else closed; `closed()` says the menu has
+// gone some other way; `clicked` is when the opening click had been posted, its release
+// included (Date.now()). Whatever fails once the opening click was posted, while the menu is open, it
 // is closed with Escape (after Stop, only while Live is still in front) and nothing more is
 // clicked. `refusal` ends the error of a menu that didn't open.
 async function workMenu(system, name, opening, use, refusal = "Not chosen") {
@@ -715,12 +724,13 @@ async function workMenu(system, name, opening, use, refusal = "Not chosen") {
   };
   try {
     await click(true, opening);
+    const clicked = Date.now();
     let menu;
     for (const deadline = Date.now() + MENU_WAIT_MS; !menu; await sleep(150)) {
       menu = (await system.windows()).find((w) => !before.has(w.id) && w.layer > 0);
       if (!menu && Date.now() > deadline) throw new DeviceUiError(`No menu opened over ${name}. ${refusal}`);
     }
-    return await use(menu, { click, closed: () => { open = false; } });
+    return await use(menu, { click, closed: () => { open = false; }, clicked });
   } catch (error) {
     // The failure thrown is the one that stopped the menu's use, not Escape's.
     if (open) {
@@ -746,6 +756,36 @@ async function chooseRow(system, menu, name, item, click, read = () => system.re
   }
   const row = rows[0];
   await click(false, () => system.click(menu.id, menu.x + menu.w / 2, menu.y + (row.y + row.h / 2) / scale));
+}
+
+// The longest hold of a context menu, in ms (ADR-0024). The pointer is free meanwhile, but
+// Live may do nothing else while its menu is open.
+const MAX_MENU_HOLD_MS = 10000;
+
+// The hold of contextMenu's { hold }, or null for a row's text, refused before anything moves
+// unless it is one of those, the hold whole ms from 1 to MAX_MENU_HOLD_MS.
+function menuHold(name, what) {
+  if (typeof what === "string" && what) return null;
+  const { hold, ...other } = what !== null && typeof what === "object" ? what : {};
+  if (Object.keys(other).length || !Number.isInteger(hold) || hold < 1 || hold > MAX_MENU_HOLD_MS) {
+    throw new DeviceUiError(`${name}'s context menu needs the row's text, or { hold } in whole ms from 1 to ${MAX_MENU_HOLD_MS}. Not clicked`);
+  }
+  return hold;
+}
+
+// Keeps the open `menu` open until `ms` after `clicked`, when the right-click that opened it
+// had been posted, its release included, then closes it with Escape (ADR-0024). The helper waits
+// to that time and posts Escape itself (closeMenu), since a wait here and an Escape typed
+// through System Events closed it seconds late on a busy Mac. It posts Escape only while the
+// menu is still listed and Live in front, and waits up to 2 s for the menu to go. Resolves with
+// { openMs }, the time from `clicked` to Escape: the menu opened at the right-click's press,
+// 70 ms before its release, and closes as Escape reaches it. A menu first seen after its hold
+// has ended is closed at once. Stop during the hold ends the helper as stopped, and workMenu
+// closes the menu, as it does after any other failure.
+async function holdMenu(system, menu, ms, closed, clicked) {
+  const { escapedAt } = await system.closeMenu(menu.id, clicked + ms);
+  closed();
+  return { openMs: escapedAt - clicked };
 }
 
 // How far left of the column a menu's rows start their texts in a word can begin and still be
@@ -1087,17 +1127,24 @@ class PluginWindow {
   }
 
   // Right-clicks a control, as press with { right: true } does, and clicks the one row of the
-  // context menu that opens that reads `item`, as choose does (ADR-0024). Whatever fails once
-  // the right-click was posted, the menu is closed with Escape (after Stop, only while Live is
-  // still in front) and nothing more is clicked. Stop that catches the right-click or the row's
-  // click with only its release left throws `done`, as for choose.
-  async contextMenu(name, item) {
-    if (typeof item !== "string" || !item) throw new DeviceUiError(`${name}'s context menu needs the row's text. Not clicked`);
+  // context menu that opens that reads `item`, as choose does (ADR-0024). With { hold } in
+  // place of `item`, keeps the menu open `hold` ms instead, then closes it with Escape and
+  // resolves with { openMs } (holdMenu). Whatever fails once the right-click was posted, the
+  // menu is closed with Escape (after Stop, only while Live is still in front) and nothing more
+  // is clicked. Stop that catches the right-click or the row's click with only its release left
+  // throws `done`, as for choose.
+  async contextMenu(name, what) {
+    const hold = menuHold(name, what);
     const [x, y] = await this.aim(name);
-    // Read from the screen: a capture of a native menu's window by its id gives the window it
-    // opened over, with the menu drawn in (ADR-0024).
-    await workMenu(this.system, name, () => this.system.clickEditor(this.title, x, y, this.size, "right"),
-      (menu, { click }) => chooseRow(this.system, menu, name, item, click, () => this.system.readScreen([menu.x, menu.y, menu.w, menu.h])));
+    const rightClick = () => this.system.clickEditor(this.title, x, y, this.size, "right");
+    if (hold === null) {
+      // Read from the screen: a capture of a native menu's window by its id gives the window it
+      // opened over, with the menu drawn in (ADR-0024).
+      await workMenu(this.system, name, rightClick, (menu, { click }) => chooseRow(this.system, menu, name, what, click,
+        () => this.system.readScreen([menu.x, menu.y, menu.w, menu.h])));
+      return undefined;
+    }
+    return workMenu(this.system, name, rightClick, (menu, { closed, clicked }) => holdMenu(this.system, menu, hold, closed, clicked), "Not held");
   }
 
   // Drags a control by { up, right } whole points with the button down (ADR-0013). The helper
