@@ -988,21 +988,23 @@ test("a held drag whose hold or second move a drag can't make is refused before 
   assert.equal(system.calls.length, 0);
 });
 
-test("a plug-in's window refuses a double-click, a Shift-click and a right that isn't true or false before the pointer moves", async () => {
+test("a plug-in's window refuses every option but { right: true } before the pointer moves", async () => {
   const system = fakePluginMachine();
   const window = await openPluginWindow(pluginLive(), PLUGIN, system);
   const before = system.calls.length;
-  for (const options of [{ double: true }, { shift: true }, { double: { ms: 400 } }, { right: true, double: true }, { right: "yes" }]) {
-    await assert.rejects(window.press("Button", options), /takes a plain click or \{ right: true \}, not a double-click or a Shift-click \(ADR-0019, ADR-0023, ADR-0024\)\. Not clicked/);
+  const options = [{ double: true }, { shift: true }, { double: { ms: 400 } }, { right: true, double: true }, { right: "yes" }, { right: false },
+    {}, { right: undefined }, null, 0, 2, true, false, "", "right", [], [true], Object.assign([], { right: true })];
+  for (const option of options) {
+    await assert.rejects(window.press("Button", option), /takes a plain click or \{ right: true \}, not a double-click or a Shift-click \(ADR-0019, ADR-0023, ADR-0024\)\. Not clicked/);
   }
   assert.equal(system.calls.length, before);
 });
 
-test("a right-click in the editor goes to the helper as a click with the right button; right false is a plain click", async () => {
+test("a right-click in the editor goes to the helper as a click with the right button; no option is a plain click", async () => {
   const system = fakePluginMachine();
   const window = await openPluginWindow(pluginLive(), PLUGIN, system);
   await window.press("Button", { right: true });
-  await window.press("Button", { right: false });
+  await window.press("Button");
   assert.deepEqual(clicks(system), [["click", "Plugin/1-MIDI", 100, 40, [400, 120], "right"], ["click", "Plugin/1-MIDI", 100, 40, [400, 120]]]);
 });
 

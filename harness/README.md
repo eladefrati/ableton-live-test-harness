@@ -225,7 +225,7 @@ projects whose checks it runs beside it.
   window if it isn't open, through Accessibility, with no pointer. It resolves with an object
   with these methods:
 
-  - `press(name)` clicks a control. A double-click or a Shift-click throws.
+  - `press(name)` clicks a control. Any option but `{right: true}` throws.
   - `press(name, {right: true})` right-clicks a control: the right button pressed and
     released 70 ms later, after the same checks (ADR-0024). A menu it opens stays open, so
     open a context menu with `contextMenu` instead.

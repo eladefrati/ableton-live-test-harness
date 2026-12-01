@@ -1115,11 +1115,13 @@ class PluginWindow {
   // Clicks a control. The helper clicks only if the editor is this.size, the point inside it
   // and the window topmost there, checked just before the click. { right: true } clicks with
   // the right button (ADR-0024); a menu that opens stays open, so open a context menu with
-  // contextMenu instead. A double-click and a Shift-click are for Live's window only (ADR-0019,
-  // ADR-0023).
+  // contextMenu instead. Any other option is refused: a double-click and a Shift-click are for
+  // Live's window only (ADR-0019, ADR-0023).
   async press(name, options) {
-    const { right, ...other } = options ?? {};
-    if (Object.keys(other).length || (right !== undefined && typeof right !== "boolean")) {
+    const right = options !== undefined;
+    const rightClick = typeof options === "object" && options !== null && !Array.isArray(options)
+      && Object.keys(options).length === 1 && options.right === true;
+    if (right && !rightClick) {
       throw new DeviceUiError(`A plug-in's window takes a plain click or { right: true }, not a double-click or a Shift-click (ADR-0019, ADR-0023, ADR-0024). Not clicked`);
     }
     const [x, y] = await this.aim(name);
