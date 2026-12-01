@@ -47,7 +47,10 @@
 //                                     window <window> of Live's is still on screen with Live
 //                                     frontmost, posts Escape and waits up to 2 s for the menu
 //                                     to go, and prints {"escapedAt"}: when Escape was posted,
-//                                     ms since 1970 (ADR-0024)
+//                                     ms since 1970 (ADR-0024). Exits 1, posting nothing, if
+//                                     <at> is more than MAX_MENU_HOLD_MS ahead, or if at <at>
+//                                     the menu has gone or Live isn't frontmost; exits 1 after
+//                                     Escape if the menu is still open MENU_GONE_MS later
 //   device-ui click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>]
 //                                     clicks <cx> <cy>, then, <ms> after the click's release,
 //                                     drags from <x> <y> as drag does, with no hover there, and
