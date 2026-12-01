@@ -46,15 +46,16 @@ run fails stays open over a shared Live for whoever uses it next.
    since a row's place read from it would put the click on another row.
 4. **The helper times the hold and posts the Escape.** The hold is whole ms from 1 to 10000: the
    pointer and the button are free meanwhile, so it isn't held to a drag's 2 s (ADR-0021), but
-   the editor's handler waits as long, so a hold is bounded. It runs from when the right-click
-   had been posted, its release included. One call of the helper waits to that time, then, if the
+   the editor's handler waits as long, so a hold is bounded. It runs from when the right-click's
+   call of the helper has returned: after the release, and after the 100 ms the helper waits
+   after any release before it exits. One call of the helper waits to that time, then, if the
    menu is still listed and Live frontmost, posts Escape as a key event and waits up to 2 s for
    the menu to go, as the timed gestures of ADR-0022 and ADR-0023 are one call. A wait in the run
    and an Escape typed through System Events, which takes two osascripts, kept a 2 s hold's menu
    open over 5 s on a busy Mac. `contextMenu` with `hold` resolves with `{ openMs }`, the time
-   from the right-click to the Escape. The menu opened at the right-click's press, 70 ms before
-   its release, and a menu first seen after its time is closed at once, so `openMs` says how
-   long the hold took.
+   from that return to the Escape. The menu opened at the right-click's press, so it was open
+   longer than `openMs` by the 70 ms to the release, the helper's 100 ms wait and its exit. A
+   menu first seen after its time is closed at once, so `openMs` says how long the hold took.
 5. **Between the right-click and the menu's close, the harness needs nothing from Live.** The
    editor is found, and its size and point checked, before the right-click. The menu is found in
    the system's window list and read from the screen, and its row is clicked with the checks of

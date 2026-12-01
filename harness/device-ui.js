@@ -773,13 +773,15 @@ function menuHold(name, what) {
   return hold;
 }
 
-// Keeps the open `menu` open until `ms` after `clicked`, when the right-click that opened it
-// had been posted, its release included, then closes it with Escape (ADR-0024). The helper waits
+// Keeps the open `menu` open until `ms` after `clicked`, when the right-click's call of the
+// helper had returned, after the release and the helper's wait after it, then closes it with
+// Escape (ADR-0024). The helper waits
 // to that time and posts Escape itself (closeMenu), since a wait here and an Escape typed
 // through System Events closed it seconds late on a busy Mac. It posts Escape only while the
 // menu is still listed and Live in front, and waits up to 2 s for the menu to go. Resolves with
 // { openMs }, the time from `clicked` to Escape: the menu opened at the right-click's press,
-// 70 ms before its release, and closes as Escape reaches it. A menu first seen after its hold
+// before `clicked` by the 70 ms to the release, the helper's 100 ms wait and its exit, and
+// closes as Escape reaches it. A menu first seen after its hold
 // has ended is closed at once. Stop during the hold ends the helper as stopped, and workMenu
 // closes the menu, as it does after any other failure.
 async function holdMenu(system, menu, ms, closed, clicked) {
