@@ -39,7 +39,8 @@ lets go of keys a person holds (`harness/live-notes.md`).
 
 - `harness/checks/pointer-guards.js` covers both gestures, Stop during them, and that no modifier is
   left held.
-- A plug-in's own window (ADR-0008) still takes plain clicks only.
+- A plug-in's own window (ADR-0008) still takes plain clicks only. Extended by ADR-0024 with a
+  right-click.
 - While the helper holds Shift, about 0.15 s, a person's stop key (ADR-0017) carries Shift too,
   and the overlay's claim may not take it as the key. Stop on the pill works throughout. That
   is not checked.

@@ -61,3 +61,5 @@ is what such a check finds out, so the harness doesn't choose it.
   for a drag after a click (ADR-0022).
 - A plug-in's own window (ADR-0008) takes plain clicks only, so its press refuses any option,
   ADR-0019's double-click and Shift-click included, where it ignored them before.
+  Extended by ADR-0024: its press takes `{ right: true }` for a right-click, and refuses any
+  other option.
