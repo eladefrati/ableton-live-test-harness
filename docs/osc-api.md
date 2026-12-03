@@ -99,8 +99,8 @@ metronome.
 ### Song properties
 
 `/live/song/start_listen/<property>` listens to a property in the Getters table below. AbletonOSC
-replies once with the current value, then sends `/live/song/get/<property>` with
-`<property_value>` on each change. `/live/song/stop_listen/<property>` stops it. The Live Object
+sends `/live/song/get/<property>` with `<property_value>` at once and on each change, and nothing
+on the `start_listen` address. `/live/song/stop_listen/<property>` stops it. The Live Object
 Model marks `can_redo` and `can_undo` as not observable, so listening to them fails with
 `/live/error`.
 
@@ -249,8 +249,8 @@ as an int on each beat, and when the song time moves back.
 
 | Address | Query params | Response params | Description |
 |:--------|:-------------|:----------------|:------------|
-| /live/view/start_listen/selected_scene | | scene_index | Start listening to the selected scene. AbletonOSC replies once, then sends `/live/view/get/selected_scene` on each change |
-| /live/view/start_listen/selected_track | | track_index | Start listening to the selected track. AbletonOSC replies once, then sends `/live/view/get/selected_track` on each change |
+| /live/view/start_listen/selected_scene | | scene_index | Start listening to the selected scene. AbletonOSC sends `/live/view/get/selected_scene` at once and on each change, and nothing on the `start_listen` address |
+| /live/view/start_listen/selected_track | | track_index | Start listening to the selected track. AbletonOSC sends `/live/view/get/selected_track` at once and on each change, and nothing on the `start_listen` address |
 | /live/view/stop_listen/selected_scene | | | Stop listening to the selected scene |
 | /live/view/stop_listen/selected_track | | | Stop listening to the selected track |
 
@@ -283,8 +283,9 @@ To query the properties of several tracks at once, see
 ### Track properties
 
 `/live/track/start_listen/<property> <track_index>` listens to a property in the Getters table
-below, except `send` and the routing properties. AbletonOSC replies once with the current value,
-then sends `/live/track/get/<property>` with `<track_index> <property_value>` on each change.
+below, except `send` and the routing properties. AbletonOSC sends
+`/live/track/get/<property>` with `<track_index> <property_value>` at once and on each change, and
+nothing on the `start_listen` address.
 `/live/track/stop_listen/<property>` with the same arguments stops it. The Live Object Model marks
 `can_be_armed`, `fold_state`, `has_audio_input`, `has_audio_output`, `has_midi_input`,
 `has_midi_output`, `is_foldable`, `is_grouped`, and `is_visible` as not observable, so listening
@@ -399,8 +400,9 @@ and reports whether a slot has one.
 ### Clip slot properties
 
 `/live/clip_slot/start_listen/<property> <track_index> <clip_index>` listens to a property in the
-Getters table below. AbletonOSC replies once with the current value, then sends
-`/live/clip_slot/get/<property>` with `<track_index> <clip_index> <property_value>` on each change.
+Getters table below. AbletonOSC sends `/live/clip_slot/get/<property>` with
+`<track_index> <clip_index> <property_value>` at once and on each change, and nothing on the
+`start_listen` address.
 `/live/clip_slot/stop_listen/<property>` with the same arguments stops it. The Live Object Model
 marks `is_group_slot`, `is_playing`, and `will_record_on_start` as not observable, so listening to
 them fails with `/live/error`.
@@ -459,8 +461,9 @@ pitch, color, playing state, and playing position.
 ### Clip properties
 
 `/live/clip/start_listen/<property> <track_index> <clip_index>` listens to a property in the
-Getters table below. AbletonOSC replies once with the current value, then sends
-`/live/clip/get/<property>` with `<track_index> <clip_index> <property_value>` on each change.
+Getters table below. AbletonOSC sends `/live/clip/get/<property>` with
+`<track_index> <clip_index> <property_value>` at once and on each change, and nothing on the
+`start_listen` address.
 `/live/clip/stop_listen/<property>` with the same arguments stops it. The Live Object Model marks
 `file_path`, `gain_display_string`, `has_groove`, `is_audio_clip`, `is_midi_clip`, `is_playing`,
 `is_triggered`, `length`, `sample_length`, and `will_record_on_start` as not observable, so
@@ -562,8 +565,9 @@ queries and sets a scene's name, color, tempo, and time signature.
 ### Scene properties
 
 `/live/scene/start_listen/<property> <scene_index>` listens to a property in the Getters table
-below. AbletonOSC replies once with the current value, then sends `/live/scene/get/<property>`
-with `<scene_index> <property_value>` on each change. `/live/scene/stop_listen/<property>` with the
+below. AbletonOSC sends `/live/scene/get/<property>` with
+`<scene_index> <property_value>` at once and on each change, and nothing on the `start_listen`
+address. `/live/scene/stop_listen/<property>` with the
 same arguments stops it. The Live Object Model marks `is_empty` as not observable, so listening to
 it fails with `/live/error`.
 
@@ -609,16 +613,17 @@ it fails with `/live/error`.
 ### Device properties
 
 `/live/device/start_listen/<property> <track_index> <device_index>` listens to a device's `name`
-or `is_active`. AbletonOSC replies once with the current value, then sends
-`/live/device/get/<property>` with the value only, without the track or device index, on each
-change. `/live/device/stop_listen/<property>` with the same arguments stops it. The Live Object
+or `is_active`. AbletonOSC sends
+`/live/device/get/<property>` with the value only, without the track or device index, at once and
+on each change, and nothing on the `start_listen` address. `/live/device/stop_listen/<property>` with the same arguments stops it. The Live Object
 Model marks `class_name` and `type` as not observable, so listening to them fails with
 `/live/error`.
 
 `/live/device/start_listen/parameter/value <track_index> <device_index> <parameter_index>` listens
-to a parameter's `value`. AbletonOSC replies once with the current value. On each change, it
+to a parameter's `value`. At once and on each change, AbletonOSC
 sends both `/live/device/get/parameter/value` and `/live/device/get/parameter/value_string`, with
-`<track_index> <device_index> <parameter_index> <value>`.
+`<track_index> <device_index> <parameter_index> <value>`, and nothing on the `start_listen`
+address.
 
 #### Getters
 
