@@ -23,7 +23,8 @@ projects whose checks it runs beside it.
   track in the Arrangement from beat 0.
   For plug-ins: `findDevice(name)` (`{track, device}`, refusing unless exactly
   one top-level device has the name), `setParameters(track, device, {name: value})` (a
-  string picks a menu item by name), `moveDevice(track, device, target, position)`
+  string picks a menu item by name; a name two parameters share refuses, giving their indexes
+  for `setParameter`), `moveDevice(track, device, target, position)`
   (keeps the instance and its state), `createAudioTrack(name)`, and
   `arrangementAudioFiles(track)`.
 - `compare.js`: `compareNotes` compares expected notes with recorded ones, with timing

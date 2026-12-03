@@ -482,11 +482,11 @@ test("findDevice refuses a name on two tracks, naming both", () => withFake({
   await assert.rejects(live.findDevice("Plugin"), /Found 2 devices named Plugin \(track 0 device 0, track 1 device 0\)/);
 }));
 
-test("setParameters sets by name, a string by its menu item, and refuses unknown names and items", () => {
+test("setParameters sets by name, a string by its menu item, and refuses unknown names and items and a shared name", () => {
   const sent = [];
   return withFake({
     "/live/device/get/parameters/name": ([track, device]) => [["/live/device/get/parameters/name", track, device,
-      "Device On", "Float", "Menu"]],
+      "Device On", "Float", "Menu", "Rate", "Rate"]],
     "/live/device/get/parameter/value_items": ([track, device, index]) => [["/live/device/get/parameter/value_items",
       track, device, index, ...(index === 2 ? ["A", "B", "C"] : [])]],
     "/live/device/set/parameter/value": (args) => { sent.push(args); return []; },
@@ -496,5 +496,6 @@ test("setParameters sets by name, a string by its menu item, and refuses unknown
     assert.deepEqual(sent, [[0, 7, 1, 0.25], [0, 7, 2, 2]]);
     await assert.rejects(live.setParameters(0, 7, { Missing: 1 }), /has no parameter Missing/);
     await assert.rejects(live.setParameters(0, 7, { Menu: "D" }), /has no item D \(items: A, B, C\)/);
+    await assert.rejects(live.setParameters(0, 7, { Rate: 1 }), /has 2 parameters named Rate \(indexes 3, 4\)/);
   });
 });

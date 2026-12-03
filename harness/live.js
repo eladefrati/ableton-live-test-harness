@@ -302,13 +302,18 @@ class Live {
 
   // Sets a device's parameters by name: { name: value }. A number is the parameter's value;
   // a string picks a menu item by its name in value_items. Names are Live's (short) names;
-  // a name that appears twice refuses, as the first match may be the wrong one.
+  // a name that appears twice refuses, as the first match may be the wrong one; its error
+  // gives each one's index, for setParameter.
   async setParameters(track, device, values) {
     const names = (await this.query("/live/device/get/parameters/name", track, device)).slice(2);
     for (const [name, value] of Object.entries(values)) {
       const index = names.indexOf(name);
       if (index < 0) throw new LiveError(`Device ${device} on track ${track} has no parameter ${name}`);
-      if (names.indexOf(name, index + 1) >= 0) throw new LiveError(`Device ${device} on track ${track} has two parameters named ${name}`);
+      if (names.indexOf(name, index + 1) >= 0) {
+        const indexes = names.flatMap((n, i) => (n === name ? [i] : []));
+        throw new LiveError(`Device ${device} on track ${track} has ${indexes.length} parameters named ${name}`
+          + ` (indexes ${indexes.join(", ")}); set the one you mean with setParameter`);
+      }
       let number = value;
       if (typeof value === "string") {
         const items = (await this.query("/live/device/get/parameter/value_items", track, device, index)).slice(3);
