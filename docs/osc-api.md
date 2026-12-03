@@ -89,7 +89,7 @@ metronome.
 | /live/song/redo | | | Redo the last undone operation |
 | /live/song/re_enable_automation | | | Re-enable automation in all running Session clips |
 | /live/song/set_or_delete_cue | | | Same as `/live/song/cue_point/add_or_delete` |
-| /live/song/start_playing | | | Start playback |
+| /live/song/start_playing | | | Start playback from the start marker (`start_time`) |
 | /live/song/stop_playing | | | Stop playback |
 | /live/song/stop_all_clips | | | Stop all clips |
 | /live/song/tap_tempo | | | Tap the Tap Tempo button once |
@@ -148,7 +148,7 @@ property and its values.
 | /live/song/set/arrangement_overdub | arrangement_overdub | | Set MIDI Arrangement Overdub (1=on, 0=off) |
 | /live/song/set/back_to_arranger | back_to_arranger | | Set whether Back to Arrangement is lit (1=on, 0=off) |
 | /live/song/set/clip_trigger_quantization | clip_trigger_quantization | | Set the clip trigger quantization |
-| /live/song/set/current_song_time | current_song_time | | Set the song time, in beats |
+| /live/song/set/current_song_time | current_song_time | | Set the song time, in beats. While Live is stopped, this doesn't move where Play starts; set `start_time` for that |
 | /live/song/set/groove_amount | groove_amount | | Set the groove amount |
 | /live/song/set/is_ableton_link_enabled | is_ableton_link_enabled | | Set Ableton Link (1=on, 0=off) |
 | /live/song/set/loop | loop | | Set the Arrangement loop (1=on, 0=off) |
