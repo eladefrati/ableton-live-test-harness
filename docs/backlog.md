@@ -40,3 +40,6 @@ dropped.
   (`harness/live-notes.md`), so the button may be left held. The timed double-click waits 100 ms
   in that case (`afterFirstRelease`). Give `clickDrag` the same wait, and add a `pointer-guards.js`
   case where Stop comes at the pointer move after the click.
+- **Where a drag on a plug-in's editor spends its time.** A drag through the harness on a
+  plug-in's editor took about 2 s (Live 13.0b30, macOS 26, Intel Mac), and which step takes it
+  isn't known. Time the steps, then record the cause in `harness/live-notes.md` or shorten it.
