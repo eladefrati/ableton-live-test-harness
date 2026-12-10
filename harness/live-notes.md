@@ -81,6 +81,8 @@ were measured on an Intel Mac, unless an entry says otherwise.
 - Edit > Undo names a change made over OSC "Custom Action". The same change made in the UI
   gets its own name (a track rename: "Track Name"). Checks of undo step names must make
   the change in the UI.
+- A plug-in that sets one of its own parameters adds a step named `Change "<name>"` to Live's
+  undo history, whether or not it wraps the change in a gesture (Live 13.0b30, AU).
 - `macos.js` addresses Live's process as "Live", which Suite and Beta share, so run one Live
   at a time.
 
@@ -605,9 +607,10 @@ mouse-down (ADR-0024).
   the armed track and relocate while it records.
 - Play starts from the start marker, `Song.start_time`. `recordArrangement()` sets it to
   `start` and leaves cue points alone. Setting `current_song_time` while stopped doesn't
-  move the marker, Stop while stopped puts it back at 0, and turning `record_mode` on while
-  stopped starts Play at once, so the marker goes first. Don't reach a start through a cue
-  point. In some sets a cue point added while stopped snaps to the bar.
+  move the marker, Stop while stopped puts both the marker and the song position back at 0
+  (both seen in Live 13.0b30), and turning `record_mode` on while stopped starts Play at
+  once, so the marker goes first. Don't reach a start through a cue point. In some sets a
+  cue point added while stopped snaps to the bar.
 - `start_playing` while Live plays restarts Play from the start marker (beat 1.516 jumped
   back to 0.186). When an audio buffer runs between `record_mode` and `start_playing`, the
   take records that buffer before the restart. From sample 129 on, such a take sat one
@@ -632,6 +635,8 @@ mouse-down (ADR-0024).
   at the recording's start: notes at beats 0, 1, and 2 began within 3 samples of their beat
   at 120 BPM. A track whose input is another track's Post FX and monitoring In passes that
   signal without being armed.
+- Operator starts a note on the first sample at or after its beat. At 97 BPM, 44.1 kHz, beat
+  1 falls at sample 27278.35 and the note began at sample 27279 (Live 13.0b30).
 - Overlapping notes of the same pitch in a clip came back shortened once (inferred to be
   Live trimming the overlap). Keep test fixtures free of same-pitch overlaps. The default
   test clip in `device-checks.js` has none, and the harness checks no other fixture for them.
@@ -670,8 +675,10 @@ mouse-down (ADR-0024).
   it reads 0.1234567687. An enum slot left at `LastItemCount` 1 reads every value as 0. An
   unconfigured device keeps a slot named "Bypass" with ID -1 in slot 1. Over the LOM, a
   plug-in float's value is normalized too (AUDelay's Dry/Wet takes 0 to 1, not 0 to 100).
-  Its `value_string` can be that number, not the plug-in's text (a time parameter reads a
-  number such as "0.43", not its text).
+  Its `value_string` is that number, not the plug-in's text: a time parameter read "0.43",
+  and in Live 13.0b30 (AU) every float read its bare value. Live's parameter panel shows a
+  float's own text, without its unit, only for a parameter set since the set opened. Any
+  other shows the bare 0 to 1 value (Live 13.0b30, AU).
 - Live's own population can leave parameters out: for AUDelay it listed 3 of its 4 (not
   Delay Time, flagged Not Real Time). Written into the set, Delay Time is listed too.
 - `auval -v <type> <subtype> <manufacturer>` lists an AU's parameters with their IDs,
@@ -699,6 +706,30 @@ mouse-down (ADR-0024).
   signal starts) on two runs. A check that skips recorded zeros where the render is quiet
   needs its floor above the loudest output Live has zeroed. The rule Live applies is not
   known.
+
+### What Live reports to a plug-in about the transport
+
+The entries in this section were measured in Live 13.0b30 on macOS 26, on an Intel Mac, with
+an AU at 44.1 kHz and a 128-sample buffer. A plug-in reads them each block from the host's
+position info.
+
+- While stopped, Live calls the plug-in every block, with "is playing" false. The position
+  is the song position: where the transport stopped, or where `current_song_time` set it.
+  The start marker doesn't move it: with the marker moved to beat 8 it read 0. So while
+  stopped the position doesn't say where Play will start. Stop while stopped puts it at 0
+  (see "Play starts from the start marker" in "Recording and timing").
+- The first playing block comes straight after the last stopped one and reports the start
+  marker exactly (8, 4, and 2.5 tried). Its first sample is the first sample of a
+  recording started with that Play.
+- While playing, each block's position is the last one's plus the block's length x bpm /
+  60 / sample rate, within 1e-9 beats.
+- Live doesn't split a block at the loop's end. The block crossing the end at beat 8 ran
+  112 samples past it, and the next block reported beat 4.00544. So the plug-in sees the
+  wrap one block late.
+- Relocating while playing (`current_song_time` or `/live/song/jump_by`) leaves "is
+  playing" on, and the next block reports the new position.
+- A tempo change while playing reaches the plug-in one block late, and that block's
+  advance mixes the old and new tempos.
 
 ## Logs and settings
 
