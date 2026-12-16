@@ -476,7 +476,7 @@ test("a press and a drag that Stop caught with only the release left reject with
 // The machine's calls that never move the pointer or press its button, so need no permit.
 const OTHER_CALLS = [
   "hostname", "clickHost", "ask", "buildComputerUse", "showComputerUse", "stopped", "wake", "focus", "window", "windows", "device", "capture", "read",
-  "pluginWindow", "editor", "frontmost", "escape", "escapeIfInFront", "waitForNoModifiers", "giveBack", "captureRect", "readScreen",
+  "pluginWindow", "editor", "moveEditor", "frontmost", "escape", "escapeIfInFront", "waitForNoModifiers", "giveBack", "captureRect", "readScreen",
 ];
 
 test("every call of the machine is either one that takes the pointer, which passes permit, or listed as one that never does", () => {
@@ -809,6 +809,10 @@ function fakePluginMachine({ open = false, shown = [EDITOR] } = {}) {
     clickEditor: async (title, x, y, size, ...button) => { calls.push(["click", title, x, y, size, ...button]); },
     dragEditor: async (title, x, y, size, dx, dy) => { calls.push(["drag", title, x, y, size, dx, dy]); },
     dragFileEditor: async (title, x, y, size, slot) => { calls.push(["drag file", title, x, y, size, slot]); },
+    moveEditor: async (title, x, y) => {
+      calls.push(["move", title, x, y]);
+      return { ...EDITOR, x, y, editor: { ...EDITOR.editor, x, y: y + 19 } };
+    },
     frontmost: async () => "com.example.terminal",
     giveBack: async (id) => { calls.push(["give back", id]); },
     captureRect: async (id, width, rect, file) => { calls.push(["capture", id, width, rect, file]); },
@@ -1017,6 +1021,42 @@ test("a plug-in's window refuses a held drag before the pointer moves", async ()
   await assert.rejects(window.drag("Button", { up: 5 }, { hold: 400, then: { up: 5 } }), /of one move only, not a held one \(ADR-0021\) or one after a click \(ADR-0022\)\. Not dragged/);
   await assert.rejects(window.drag("Button", { up: 5 }, { after: { click: "Button", ms: 150 } }), /or one after a click \(ADR-0022\)\. Not dragged/);
   assert.equal(system.calls.length, before);
+});
+
+test("moveTo brings Live to the front, moves the window through the helper and resolves with where it then is", async () => {
+  const system = fakePluginMachine();
+  const window = await openPluginWindow(pluginLive(), PLUGIN, system);
+  const moved = await window.moveTo({ x: 900, y: 500 });
+  assert.deepEqual(system.calls.slice(1), ["focus", ["editor", "Plugin/1-MIDI"], ["move", "Plugin/1-MIDI", 900, 500]]);
+  assert.deepEqual([moved.x, moved.y, moved.editor.x, moved.editor.y], [900, 500, 900, 519]);
+});
+
+test("moveTo refuses a place that isn't { x, y } in whole points before anything is asked of Live", async () => {
+  const system = fakePluginMachine();
+  const window = await openPluginWindow(pluginLive(), PLUGIN, system);
+  const before = system.calls.length;
+  for (const place of [undefined, null, {}, { x: 1 }, { y: 1 }, { x: 1.5, y: 2 }, { x: "1", y: 2 }, { x: NaN, y: 2 }, { x: 1, y: 2, w: 3 }]) {
+    await assert.rejects(window.moveTo(place), /needs \{ x, y \}, its top left in whole points on the screen\. Not moved/);
+  }
+  assert.equal(system.calls.length, before);
+});
+
+test("moveTo asks the person at another machine nothing, since it moves no pointer", async () => {
+  const system = fakePluginMachine();
+  Object.assign(system, { hostname: () => "another-mac", ask: async () => false });
+  const window = await openPluginWindow(pluginLive(), PLUGIN, system);
+  await window.moveTo({ x: 10, y: 40 });
+  assert.deepEqual(system.calls.at(-1), ["move", "Plugin/1-MIDI", 10, 40]);
+});
+
+test("after Stop, moveTo throws as stopped: Live isn't brought to the front, and the window isn't moved", async () => {
+  const system = fakePluginMachine();
+  const stop = stoppable(system);
+  const window = await openPluginWindow(pluginLive(), PLUGIN, system);
+  stop();
+  await assert.rejects(window.moveTo({ x: 10, y: 40 }), /stopped from its pill/);
+  assert.equal(system.calls.includes("focus"), false);
+  assert.equal(system.calls.some((call) => call[0] === "move"), false);
 });
 
 // A set whose tracks and scenes have the names given, by index, for a file drag's slot.

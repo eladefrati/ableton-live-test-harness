@@ -19,11 +19,13 @@
 // is no number; and last for a notification's banner that covers the screen for longer than
 // the 10 s the helper waits for it to go. drag-file-editor runs the cases that refuse before its
 // press, against the empty clip slot of the check's track in its first scene, with the
-// plug-in's window moved to the bottom right of Live's main window, through System Events, so
+// plug-in's window moved to the bottom right of Live's main window with moveTo (ADR-0026), so
 // that it doesn't cover the slot; and three of its own: a clip slot the Session view doesn't
 // list, one scrolled out of view, and the slider, which starts no file drag, whose button comes
 // back with the drag refused.
-// Its drop is checked by file-drag.js and, with a plug-in brought for it, in Live. Not run: the locked screen, since staging it would
+// Its drop is checked by file-drag.js and, with a plug-in brought for it, in Live. Before those
+// cases, moveTo must refuse a place off the screen, moving nothing, and throw for the top of
+// the screen, which macOS keeps the window below, saying where the window is. Not run: the locked screen, since staging it would
 // lock the Mac; a point under harness-computer-use's pill, which AUDelay's editor can't reach
 // (it lies 194 points below the top of its window, which macOS keeps below the menu bar);
 // two windows of the editor's title, which Live doesn't show at once, since it hides the
@@ -419,14 +421,39 @@ function startHelper(binary, args) {
 }
 
 // Moves the plug-in's window to the bottom right of Live's main window, where it covers none of
-// the Session view's clip slots, through System Events, and resolves with a function that moves
-// it back.
+// the Session view's clip slots (ADR-0026), and resolves with a function that moves it back.
 async function moveClear(plugin) {
   const found = await plugin.locate();
   const main = await liveMainWindow();
-  const moveTo = (x, y) => mac.osascript(`tell application "System Events" to tell process "Live" to set position of window "${plugin.title}" to {${x}, ${y}}`);
-  await moveTo(Math.round(main.x + main.w - found.w - 10), Math.round(main.y + main.h - found.h - 10));
-  return () => moveTo(found.x, found.y);
+  const place = { x: Math.round(main.x + main.w - found.w - 10), y: Math.round(main.y + main.h - found.h - 10) };
+  const moved = await plugin.moveTo(place);
+  if (moved.x !== place.x || moved.y !== place.y) throw new Error(`moveTo left the window at ${moved.x}, ${moved.y}, not ${place.x}, ${place.y}`);
+  return () => plugin.moveTo({ x: found.x, y: found.y });
+}
+
+// What differs from moveTo refusing a place where the window wouldn't fit on screen, moving
+// nothing, and throwing for one macOS doesn't keep it at, the top of the screen under the menu
+// bar, saying where the window is (ADR-0026). The window is put back where it was.
+async function moveFailures(plugin) {
+  const found = await plugin.locate();
+  const failed = [];
+  try {
+    await plugin.moveTo({ x: -found.w, y: found.y });
+    failed.push("a place off the screen's left edge was taken");
+  } catch (error) {
+    if (!/would leave the screen/.test(error.message)) failed.push(`a place off the screen's left edge threw "${error.message}"`);
+  }
+  const after = await plugin.locate();
+  if (after.x !== found.x || after.y !== found.y) failed.push(`the refused move left the window at ${after.x}, ${after.y}, not ${found.x}, ${found.y}`);
+  try {
+    await plugin.moveTo({ x: found.x, y: 0 });
+    failed.push("the top of the screen, under the menu bar, didn't throw");
+  } catch (error) {
+    if (!new RegExp(`is at ${found.x}\\.0, \\d+\\.0, not at ${found.x}\\.0, 0\\.0`).test(error.message)) failed.push(`the top of the screen threw "${error.message}"`);
+  } finally {
+    await plugin.moveTo({ x: found.x, y: found.y });
+  }
+  return failed;
 }
 
 // The plug-in window and its editor, in points on the screen, with Live brought to the front,
@@ -529,6 +556,8 @@ async function main() {
     for (const test of CASES) {
       for (const command of test.commands.filter((c) => c !== "file")) await run(test, command);
     }
+    report("moveTo refuses a place off the screen, moving nothing, and throws for the top of the screen, saying where the window is",
+      await moveFailures(plugin).catch((error) => [`the case couldn't run: ${error.message}`]));
     // The file drag's cases, with the plug-in's window clear of the clip slot.
     const restore = await moveClear(plugin);
     try {

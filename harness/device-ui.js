@@ -50,6 +50,8 @@
 //                                                  // drags the file the control offers onto
 //                                                  // the empty clip slot of track 1, scene 0,
 //                                                  // in the Session view (ADR-0025)
+//   await editor.moveTo({ x: 900, y: 500 });      // the window's top left there, in points on
+//                                                  // the screen, to clear a clip slot (ADR-0026)
 //   await editor.capture("/path/to/editor.png");   // the editor, without Live's title bar;
 //                                                  // resolves with its size: { w, h }
 //   await editor.close();
@@ -562,6 +564,9 @@ const machine = {
   // editor are; a click in the editor.
   pluginWindow: async (action, device) => JSON.parse(await helper("plugin-window", action, device)).open,
   editor: async (title) => JSON.parse(await helper("plugin-editor", title)),
+  // Moves it so that its top left is at x, y on the screen, through Accessibility (ADR-0026):
+  // where it and its editor then are, as `editor` gives them.
+  moveEditor: async (title, x, y) => JSON.parse(await helper("plugin-move", title, x, y)),
   // `button`: "right" for a right-click (ADR-0024), or none for a left click.
   clickEditor: (title, x, y, [w, h], ...button) => helper("click-editor", title, x, y, w, h, ...button),
   dragEditor: (title, x, y, [w, h], dx, dy) => helper("drag-editor", title, x, y, w, h, dx, dy),
@@ -1183,6 +1188,20 @@ class PluginWindow {
     const slot = await clipSlotTitle(this.live, track, scene);
     const [x, y] = await this.aim(name);
     await this.system.dragFileEditor(this.title, x, y, this.size, slot);
+  }
+
+  // Moves the window so that its top left is at `x`, `y`, whole points from the screen's top
+  // left, through Accessibility, with no pointer, and resolves with where the window and its
+  // editor then are, as locate does (ADR-0026). Live is brought to the front first, where alone
+  // the window shows. The helper refuses a place where the window wouldn't fit on screen, and
+  // throws if the window ends anywhere else.
+  async moveTo(place) {
+    const { x, y, ...other } = place ?? {};
+    if (Object.keys(other).length || !Number.isInteger(x) || !Number.isInteger(y)) {
+      throw new DeviceUiError(`Moving ${this.name}'s window needs { x, y }, its top left in whole points on the screen. Not moved`);
+    }
+    await this.locate();
+    return this.system.moveEditor(this.title, x, y);
   }
 
   // The control's point in the editor, once the run may click and Live is in front.

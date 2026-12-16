@@ -12,6 +12,14 @@
 //                                     "h"} in points, as Accessibility frames it
 //   device-ui plugin-editor <title>   the plug-in window of that title and its editor:
 //                                     {"id", "x", "y", "w", "h", "editor": {"x", "y", "w", "h"}}
+//   device-ui plugin-move <title> <x> <y>
+//                                     moves the plug-in window of that title through
+//                                     Accessibility so that its top left is at <x> <y>, whole
+//                                     points on the screen, and prints where it and its editor
+//                                     then are, as plugin-editor does (ADR-0026). Exits 1,
+//                                     moving nothing, unless each corner of the window there is
+//                                     on a display; exits 1 if the window isn't there within
+//                                     MOVE_WAIT_MS, saying where it is
 //   device-ui text <png>              the text in an image, in pixels: {"width", "lines":
 //                                     [{"text", "x", "y", "w", "h", "words": [{"text", "x"}]}]}
 //   device-ui crop <png> <width> <x> <y> <w> <h> <out>
@@ -308,6 +316,40 @@ func pluginEditor(_ title: String) -> (id: Int, window: CGRect, editor: CGRect) 
     let groups = children(matching[0]).filter { attribute($0, kAXRoleAttribute) as? String == kAXGroupRole }
     guard groups.count == 1 else { fail("The plug-in window \(title) has \(groups.count) groups, not one editor") }
     return (number(shown[0]), window, frame(groups[0]))
+}
+
+// How long a moved window may take to be where it was put.
+let MOVE_WAIT_MS = 1000.0
+
+// Moves the plug-in window titled `title` so that its top left is at `to`, through its
+// Accessibility position, as plugin-window presses its button: no pointer moves (ADR-0026).
+func moveEditor(_ title: String, to: CGPoint) {
+    let (id, window, _) = pluginEditor(title)
+    guard to.x == to.x.rounded(), to.y == to.y.rounded() else { fail("A plug-in window moves to whole points, not \(to.x), \(to.y)") }
+    let moved = CGRect(origin: to, size: window.size)
+    let corners = [CGPoint(x: moved.minX, y: moved.minY), CGPoint(x: moved.maxX - 1, y: moved.minY),
+                   CGPoint(x: moved.minX, y: moved.maxY - 1), CGPoint(x: moved.maxX - 1, y: moved.maxY - 1)]
+    for corner in corners {
+        var count: UInt32 = 0
+        guard CGGetDisplaysWithPoint(corner, 0, nil, &count) == .success, count > 0
+        else { fail("The plug-in window \(title), \(window.width) x \(window.height) points, at \(to.x), \(to.y) would leave the screen") }
+    }
+    let matching = axWindows(liveElement()).filter { attribute($0, kAXTitleAttribute) as? String == title && frame($0) == window }
+    guard matching.count == 1 else { fail("Accessibility shows \(matching.count) windows titled \(title)") }
+    var point = to
+    guard let value = AXValueCreate(.cgPoint, &point),
+          AXUIElementSetAttributeValue(matching[0], kAXPositionAttribute as CFString, value) == .success
+    else { fail("Live refused to move the plug-in window \(title)") }
+    // The window server and Accessibility each report the move a moment apart, so the wait is
+    // for both to have the window at `to`.
+    let shownAt = { clickableWindows().first(where: { number($0) == id }).map { bounds($0).origin } }
+    let deadline = Date().addingTimeInterval(MOVE_WAIT_MS / 1000)
+    while (shownAt() != to || frame(matching[0]).origin != to) && Date() < deadline { usleep(20_000) }
+    guard let at = shownAt(), at == to, frame(matching[0]).origin == to else {
+        let at = shownAt().map { "at \($0.x), \($0.y)" } ?? "not on screen"
+        fail("The plug-in window \(title) is \(at), not at \(to.x), \(to.y), \(Int(MOVE_WAIT_MS)) ms after it was moved")
+    }
+    printEditor(title)
 }
 
 func printEditor(_ title: String) {
@@ -1086,6 +1128,10 @@ case "device":
 case "plugin-editor":
     guard arguments.count == 3 else { fail("usage: device-ui plugin-editor <title>") }
     printEditor(arguments[2])
+case "plugin-move":
+    guard arguments.count == 5, let x = Double(arguments[3]), let y = Double(arguments[4]), x.isFinite, y.isFinite
+    else { fail("usage: device-ui plugin-move <title> <x> <y>") }
+    moveEditor(arguments[2], to: CGPoint(x: x, y: y))
 case "click-editor", "drag-editor":
     let dragging = arguments[1] == "drag-editor"
     let right = !dragging && arguments.count == 8 && arguments[7] == "right"
@@ -1164,7 +1210,7 @@ case "click-drag":
     clickDrag(id, click: click, gapMs: numbers[2], point, by: delta, hold: hold)
 default:
     fail("usage: device-ui window | windows | device <title> | text <png> | crop <png> <width> <x> <y> <w> <h> <out> | hover <window> <x> <y> | click <window> <x> <y> [double [<ms> <dx> <dy> <clicks>] | shift] | "
-        + "plugin-window state|open|close <device> | plugin-editor <title> | click-editor <title> <x> <y> <w> <h> [right] | "
+        + "plugin-window state|open|close <device> | plugin-editor <title> | plugin-move <title> <x> <y> | click-editor <title> <x> <y> <w> <h> [right] | "
         + "drag <window> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | "
         + "click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | drag-editor <title> <x> <y> <w> <h> <dx> <dy> | "
         + "close-menu <window> <at> | drag-file <window> <x> <y> <target> <tx> <ty> | drag-file-editor <title> <x> <y> <w> <h> <slot>")

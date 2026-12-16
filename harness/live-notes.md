@@ -324,7 +324,12 @@ JUCE says the mouse was dragged (ADR-0025).
 - Live opens a plug-in's window at (40, 60) on that Mac, and the Session view's slots start
   320 points from the left, so a window wider than about 280 points covers the first tracks'
   slots. AUDelay's is 484 points wide and covers the first two. `editor-guards.js` moves it to the bottom right
-  of Live's main window, through System Events, for its file drag cases.
+  of Live's main window with `moveTo` (ADR-0026) for its file drag cases.
+- Setting a plug-in window's Accessibility position moves it. The window server and
+  Accessibility report the new place a moment apart, so a read of both just after the move can
+  find them disagreeing; `plugin-move` waits up to 1 s for both. Put at the top of the screen,
+  the window stayed 30 points down, below the menu bar, and a 320-point-wide window put at
+  (500, 0) was at (500, 30). Moved back, it went where it was put.
 
 ## Stop, the stop key, and the window server
 
