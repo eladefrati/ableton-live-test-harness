@@ -28,7 +28,8 @@ moves it with a script of its own, through System Events, works around the harne
    opening it presses its button (ADR-0008 decision 1). Nothing is clicked, so it asks
    nothing of the person at the Mac (ADR-0006). It brings Live to the front first, since the
    window is on screen only then, so after Stop it throws, as a stopped run brings Live
-   forward no more (ADR-0012).
+   forward no more (ADR-0012). Stop while it waits for the window throws too, and the helper
+   looks for Stop again just before the move: a stopped run moves nothing.
 3. **Refused unless the window fits on screen there.** Each of its corners at the new place
    must be on a display. The helper then waits up to 1 s for the window to be at that place.
    A window that ends anywhere else, as macOS keeps a window below the menu bar, throws, saying

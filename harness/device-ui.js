@@ -1194,14 +1194,17 @@ class PluginWindow {
   // Moves the window so that its top left is at `x`, `y`, whole points from the screen's top
   // left, through Accessibility, with no pointer, and resolves with where the window and its
   // editor then are, as locate does (ADR-0026). Live is brought to the front first, where alone
-  // the window shows. The helper refuses a place where the window wouldn't fit on screen, and
-  // throws if the window ends anywhere else.
+  // the window shows. After Stop, also once Live is in front, it throws and moves nothing. The
+  // helper refuses a place where the window wouldn't fit on screen, and throws if the window
+  // ends anywhere else.
   async moveTo(place) {
     const { x, y, ...other } = place ?? {};
     if (Object.keys(other).length || !Number.isInteger(x) || !Number.isInteger(y)) {
       throw new DeviceUiError(`Moving ${this.name}'s window needs { x, y }, its top left in whole points on the screen. Not moved`);
     }
     await this.locate();
+    const why = this.system.stopped();
+    if (why) throw new DeviceUiError(`${why}. Not moved`);
     return this.system.moveEditor(this.title, x, y);
   }
 

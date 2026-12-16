@@ -1059,6 +1059,19 @@ test("after Stop, moveTo throws as stopped: Live isn't brought to the front, and
   assert.equal(system.calls.some((call) => call[0] === "move"), false);
 });
 
+test("Stop while moveTo waits for the window throws as stopped, and the window isn't moved", async () => {
+  const system = fakePluginMachine();
+  const stop = stoppable(system);
+  const window = await openPluginWindow(pluginLive(), PLUGIN, system);
+  const editor = system.editor;
+  system.editor = async (title) => {
+    stop();
+    return editor(title);
+  };
+  await assert.rejects(window.moveTo({ x: 900, y: 500 }), /stopped from its pill: this run clicks no more\. Not moved/);
+  assert.equal(system.calls.some((call) => call[0] === "move"), false);
+});
+
 // A set whose tracks and scenes have the names given, by index, for a file drag's slot, with
 // a clip in the slots `full` lists as [track, scene].
 function slotLive({ tracks = ["1-MIDI", "Drop"], scenes = ["", "", "Verse"], full = [] } = {}) {

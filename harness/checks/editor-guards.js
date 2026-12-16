@@ -25,7 +25,8 @@
 // back with the drag refused.
 // Its drop is checked by file-drag.js and, with a plug-in brought for it, in Live. Before those
 // cases, moveTo must refuse a place off the screen, moving nothing, and throw for the top of
-// the screen, which macOS keeps the window below, saying where the window is. Not run: the locked screen, since staging it would
+// the screen, which macOS keeps the window below, saying where the window is; and the helper's
+// plugin-move, for a stopped run, must exit as stopped, moving nothing. Not run: the locked screen, since staging it would
 // lock the Mac; a point under harness-computer-use's pill, which AUDelay's editor can't reach
 // (it lies 194 points below the top of its window, which macOS keeps below the menu bar);
 // two windows of the editor's title, which Live doesn't show at once, since it hides the
@@ -433,10 +434,22 @@ async function moveClear(plugin) {
 
 // What differs from moveTo refusing a place where the window wouldn't fit on screen, moving
 // nothing, and throwing for one macOS doesn't keep it at, the top of the screen under the menu
-// bar, saying where the window is (ADR-0026). The window is put back where it was.
-async function moveFailures(plugin) {
+// bar, saying where the window is, and from the helper's plugin-move moving nothing for a
+// stopped run, whose token is gone (ADR-0026). The window is put back where it was.
+async function moveFailures(plugin, helperBinary) {
   const found = await plugin.locate();
   const failed = [];
+  fs.rmSync(TOKEN);
+  try {
+    const stopped = await startHelper(helperBinary, ["plugin-move", plugin.title, found.x + 40, found.y + 40]).ended;
+    if (stopped.status !== 3 || !/stopped from its pill.*\. Not moved$/.test(stopped.stderr)) {
+      failed.push(`plugin-move for a stopped run exited ${stopped.status}, not 3 saying it moved nothing: ${stopped.stderr}`);
+    }
+  } finally {
+    fs.writeFileSync(TOKEN, "");
+  }
+  const unmoved = await plugin.locate();
+  if (unmoved.x !== found.x || unmoved.y !== found.y) failed.push(`plugin-move for a stopped run left the window at ${unmoved.x}, ${unmoved.y}, not ${found.x}, ${found.y}`);
   try {
     await plugin.moveTo({ x: -found.w, y: found.y });
     failed.push("a place off the screen's left edge was taken");
@@ -556,8 +569,8 @@ async function main() {
     for (const test of CASES) {
       for (const command of test.commands.filter((c) => c !== "file")) await run(test, command);
     }
-    report("moveTo refuses a place off the screen, moving nothing, and throws for the top of the screen, saying where the window is",
-      await moveFailures(plugin).catch((error) => [`the case couldn't run: ${error.message}`]));
+    report("moveTo refuses a place off the screen, moving nothing, and throws for the top of the screen, saying where the window is; plugin-move moves nothing for a stopped run",
+      await moveFailures(plugin, binaries.helper).catch((error) => [`the case couldn't run: ${error.message}`]));
     // The file drag's cases, with the plug-in's window clear of the clip slot.
     const restore = await moveClear(plugin);
     try {

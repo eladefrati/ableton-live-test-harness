@@ -323,6 +323,7 @@ let MOVE_WAIT_MS = 1000.0
 
 // Moves the plug-in window titled `title` so that its top left is at `to`, through its
 // Accessibility position, as plugin-window presses its button: no pointer moves (ADR-0026).
+// A stopped run moves nothing, so Stop is looked for just before the move.
 func moveEditor(_ title: String, to: CGPoint) {
     let (id, window, _) = pluginEditor(title)
     guard to.x == to.x.rounded(), to.y == to.y.rounded() else { fail("A plug-in window moves to whole points, not \(to.x), \(to.y)") }
@@ -336,6 +337,10 @@ func moveEditor(_ title: String, to: CGPoint) {
     }
     let matching = axWindows(liveElement()).filter { attribute($0, kAXTitleAttribute) as? String == title && frame($0) == window }
     guard matching.count == 1 else { fail("Accessibility shows \(matching.count) windows titled \(title)") }
+    if let why = stopped() {
+        FileHandle.standardError.write(Data("\(why). Not moved\n".utf8))
+        exit(STOPPED_STATUS)
+    }
     var point = to
     guard let value = AXValueCreate(.cgPoint, &point),
           AXUIElementSetAttributeValue(matching[0], kAXPositionAttribute as CFString, value) == .success

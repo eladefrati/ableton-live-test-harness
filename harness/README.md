@@ -269,7 +269,8 @@ projects whose checks it runs beside it.
   - `moveTo({x, y})` moves the window so that its top left is at `x`, `y`, whole points from
     the screen's top left, through Accessibility, with no pointer (ADR-0026). It brings Live
     to the front and resolves with where the window and its editor then are
-    (`{x, y, w, h, editor: {x, y, w, h}}`). A place where the window wouldn't fit on screen
+    (`{x, y, w, h, editor: {x, y, w, h}}`). After Stop it throws and moves nothing, also when
+    Stop comes while it waits for the window. A place where the window wouldn't fit on screen
     is refused, moving nothing, and a window that ends anywhere else, as macOS keeps it below
     the menu bar, throws, saying where it is. To clear a clip slot for `dragFile`, put it at
     the bottom right of `liveMainWindow()`, left of which are the tracks a check makes.
@@ -536,7 +537,8 @@ projects whose checks it runs beside it.
   distance, for over 400 points, and for an end off the screen. For the end off the screen,
   the check uses a point past the main display's top edge, or past its left edge where the
   top is more than 400 points away. So the check assumes no display beyond either.
-  `moveTo` must refuse a place off the screen and throw for the screen's top. A file drag
+  `moveTo` must refuse a place off the screen and throw for the screen's top, and the
+  helper's `plugin-move` must move nothing for a stopped run. A file drag
   runs the cases that refuse before its press, with the plug-in's window moved with `moveTo`
   to the bottom right of Live's main window so that it covers no clip slot, and is refused
   too for a clip slot the Session view doesn't list, for one scrolled out of view, and for a control
