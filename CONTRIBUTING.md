@@ -26,7 +26,11 @@ Before a commit, run the checks for the files it changes:
   `harness/checks/pointer-target.swift`, also run `node harness/checks/editor-guards.js` on the
   click host, with Live open. `pointer-guards.js` can't run the helper's `click-editor` and
   `drag-editor`, which take only a plug-in window of Live's. Only this check sees what those two
-  refuse.
+  refuse, and what `drag-file-editor` refuses.
+- If it changes `harness/device-ui.swift`, `harness/checks/file-drag.js`, or
+  `harness/checks/file-drag-windows.swift`, also run `node harness/checks/file-drag.js` on the
+  click host (Live isn't needed). Only this check makes a file drag and sees what Stop does to
+  one (ADR-0025).
 - If it changes `harness/video.swift`, `harness/video.js`, `harness/captures.js`,
   `harness/checks/video-record.js`, `harness/checks/pointer-target.swift`,
   `harness/device-ui.js`, or `harness/macos.js`, also run `node harness/checks/video-record.js`

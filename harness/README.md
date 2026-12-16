@@ -249,6 +249,21 @@ projects whose checks it runs beside it.
   - `drag(name, {up, right})` turns a control (ADR-0013). Plug-in windows are mainly what
     dragging is for, as Live's own devices are set over OSC. It makes one move only, and a
     held drag throws.
+  - `dragFile(name, {track, scene})` drags the file a control offers onto the empty clip
+    slot of `track` and `scene` (indices) in the Session view (ADR-0025). The control must
+    start the system's drag session on a drag of a few points, as a JUCE component's
+    `mouseDrag` that calls `performExternalDragDropOfFiles` does. The helper presses, moves 8
+    points toward the slot, waits up to 1 s for the session's window, then moves to the slot,
+    stays there 250 ms and releases. It throws, with the button released on the control, if
+    no session starts. The slot is found by the Accessibility title Live gives it, from the
+    track's and scene's names, and is refused unless exactly one empty slot has that title,
+    in view, with Live's main window on top at its centre. Live opens a plug-in's window over
+    the Session view, so a wide editor covers the first tracks' slots: a slot under it is
+    refused with an error that says so, and a check drops on a slot the window leaves clear.
+    Whatever stops the drag before its drop, Stop included, cancels the session with Escape,
+    so nothing is dropped. It resolves once the session has ended. Read the clip from Live
+    (`has_clip`, the clip's `file_path` and `length`), polling briefly. The Arrangement isn't
+    a target.
   - `capture(file)` saves a PNG of the editor without Live's title bar.
   - `close()` closes the window.
 
@@ -480,8 +495,14 @@ projects whose checks it runs beside it.
   what Stop on the pill of `computer-use-overlay.swift` and its stop key do, with real mouse
   events. It runs only on the click host, with no Live, and takes about 290 s. Its cases are
   listed at the top of the file.
+- `checks/file-drag.js`: checks the helper's file drag (ADR-0025) between two windows of its
+  own (`checks/file-drag-windows.swift`), with real mouse events and no Live: the drop, a
+  drop point under another window and a source that starts no session refused, and Stop,
+  also with Control, Option and Command held or with the pointer over the target, and
+  SIGTERM cancelling the session with nothing dropped. It runs only on the click host. Its cases are listed at the top of the
+  file.
 - `checks/editor-guards.js`: checks what the helper's `click-editor`, its right-click
-  (`right`) included, and `drag-editor` refuse. `pointer-guards.js` can't run them, since
+  (`right`) included, `drag-editor`, and `drag-file-editor` refuse. `pointer-guards.js` can't run them, since
   they take only a plug-in window of Live's (ADR-0008). In Live, the check adds an audio track with Apple's AUDelay, opens its
   window, and runs the helper against the editor's Dry/Wet Mix slider, with a click token as
   a run's helpers have. It runs the helper once for each command in each case. It compares
@@ -505,7 +526,11 @@ projects whose checks it runs beside it.
   posts nothing and exits 3. A drag is refused too for a fraction of a point, for no
   distance, for over 400 points, and for an end off the screen. For the end off the screen,
   the check uses a point past the main display's top edge, or past its left edge where the
-  top is more than 400 points away. So the check assumes no display beyond either. A case fails if the system
+  top is more than 400 points away. So the check assumes no display beyond either. A file
+  drag runs the cases that refuse before its press, with the plug-in's window moved to the
+  bottom right of Live's main window so that it covers no clip slot, and is refused too for a
+  clip slot the Session view doesn't list, for one scrolled out of view, and for a control
+  that starts no file drag, the slider, whose button it releases. A case fails if the system
   turned the tap off during it.
   These cases are not run:
 
@@ -589,6 +614,7 @@ node harness/checks/plugin-set.js <name>  # a plug-in's built set against Live's
 node harness/checks/save-reopen.js        # the save and reopen path (replaces the open set)
 node harness/checks/pointer-guards.js     # what the click helper posts and refuses (Live not needed; on the click host only)
 node harness/checks/editor-guards.js      # what the click helper refuses in a plug-in's editor, on AUDelay (on the click host only)
+node harness/checks/file-drag.js          # the click helper's file drag between two windows of its own (Live not needed; on the click host only)
 node harness/checks/video-record.js       # video recordings of Live, and their frames
 node harness/checks/midi-map.js           # MIDI and key mapping through the Harness port, on Auto Filter (on the click host)
 node ~/dev/<repo>/tests/live/<check>.js              # a project's checks
