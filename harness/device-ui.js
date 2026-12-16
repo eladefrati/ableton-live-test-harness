@@ -1175,9 +1175,10 @@ class PluginWindow {
 
   // Drags the file the control `name` offers onto the empty clip slot of `track` and `scene`
   // (indices) in the Session view (ADR-0025). The control must start the system's drag session
-  // on a drag of a few points. The helper finds the slot by the Accessibility title Live gives
-  // it, from the track's and the scene's names read here, and checks both ends before the
-  // button goes down. Whatever stops the drag before its drop cancels it with Escape. Resolves
+  // on a drag of a few points. A slot that holds a clip, or whose track shares its name with
+  // another, is refused before the pointer moves. The helper finds the slot by the
+  // Accessibility title Live gives it, from the track's and the scene's names read here, and
+  // checks both ends before the button goes down. Whatever stops the drag before its drop cancels it with Escape. Resolves
   // once the drop is posted and the session has ended; the clip is read from Live.
   async dragFile(name, target) {
     const { track, scene, ...other } = target ?? {};
@@ -1185,7 +1186,7 @@ class PluginWindow {
     if (Object.keys(other).length || !index(track) || !index(scene)) {
       throw new DeviceUiError(`A file drag needs { track, scene }, the indices of the clip slot to drop on. Not dragged`);
     }
-    const slot = await clipSlotTitle(this.live, track, scene);
+    const slot = await emptySlotTitle(this.live, track, scene);
     const [x, y] = await this.aim(name);
     await this.system.dragFileEditor(this.title, x, y, this.size, slot);
   }
@@ -1244,6 +1245,20 @@ async function clipSlotTitle(live, track, scene) {
   if (typeof trackName !== "string") throw new DeviceUiError(`The set has no track ${track}. Not dragged`);
   if (typeof sceneName !== "string") throw new DeviceUiError(`The set has no scene ${scene}. Not dragged`);
   return `in track ${trackName}, scene ${scene + 1}${sceneName ? ` ${sceneName}` : ""}`;
+}
+
+// The title of the clip slot of `track` and `scene`, as clipSlotTitle gives it, once Live says
+// the slot is empty and no other track has the track's name. The title names the track only by
+// its name, so the empty slot of a namesake would take the drop meant for this one (ADR-0025).
+async function emptySlotTitle(live, track, scene) {
+  const title = await clipSlotTitle(live, track, scene);
+  const names = await live.query("/live/song/get/track_names");
+  const trackName = names[track];
+  const namesakes = names.filter((other) => other === trackName).length;
+  if (namesakes > 1) throw new DeviceUiError(`${namesakes} tracks are named ${trackName}, so the clip slot can't be told from theirs: rename track ${track}. Not dragged`);
+  const [, , hasClip] = await live.query("/live/clip_slot/get/has_clip", track, scene);
+  if (hasClip !== false) throw new DeviceUiError(`The clip slot of track ${track}, scene ${scene} ${hasClip ? "holds a clip" : "can't be read"}: drop on an empty one. Not dragged`);
+  return title;
 }
 
 // Opens the window of the plug-in `device` on `track` (indices), if it isn't open. `size` is

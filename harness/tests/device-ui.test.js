@@ -1059,13 +1059,16 @@ test("after Stop, moveTo throws as stopped: Live isn't brought to the front, and
   assert.equal(system.calls.some((call) => call[0] === "move"), false);
 });
 
-// A set whose tracks and scenes have the names given, by index, for a file drag's slot.
-function slotLive({ tracks = ["1-MIDI", "Drop"], scenes = ["", "", "Verse"] } = {}) {
+// A set whose tracks and scenes have the names given, by index, for a file drag's slot, with
+// a clip in the slots `full` lists as [track, scene].
+function slotLive({ tracks = ["1-MIDI", "Drop"], scenes = ["", "", "Verse"], full = [] } = {}) {
   const live = pluginLive();
   const query = live.query;
-  live.query = async (address, index) => {
+  live.query = async (address, index, scene) => {
     if (address === "/live/track/get/name" && index > 0) return [index, tracks[index]];
     if (address === "/live/scene/get/name") return [index, scenes[index]];
+    if (address === "/live/song/get/track_names") return tracks;
+    if (address === "/live/clip_slot/get/has_clip") return [index, scene, full.some(([t, s]) => t === index && s === scene)];
     return query(address, index);
   };
   return live;
@@ -1094,6 +1097,21 @@ test("a file drag refuses a target that isn't { track, scene } as indices, or a 
   await assert.rejects(window.dragFile("Button", { track: 1, scene: 7 }), /no scene 7\. Not dragged/);
   assert.equal(system.calls.filter((call) => call[0] === "drag file").length, 0);
   assert.equal(system.calls.slice(before).filter((call) => call === "focus").length, 0);
+});
+
+test("a file drag refuses a clip slot that holds a clip, or one whose track shares its name, empty namesake or not, before the pointer moves", async () => {
+  const system = fakePluginMachine();
+  const full = await openPluginWindow(slotLive({ full: [[1, 1]] }), PLUGIN, system);
+  const before = system.calls.length;
+  await assert.rejects(full.dragFile("Button", { track: 1, scene: 1 }), /The clip slot of track 1, scene 1 holds a clip: drop on an empty one\. Not dragged/);
+  const twins = await openPluginWindow(slotLive({ tracks: ["1-MIDI", "Drop", "Drop"], full: [[1, 1]] }), PLUGIN, system);
+  for (const track of [1, 2]) {
+    await assert.rejects(twins.dragFile("Button", { track, scene: 1 }), /2 tracks are named Drop, so the clip slot can't be told from theirs: rename track \d\. Not dragged/);
+  }
+  assert.equal(system.calls.filter((call) => call[0] === "drag file").length, 0);
+  assert.equal(system.calls.slice(before).filter((call) => call === "focus").length, 0);
+  await full.dragFile("Button", { track: 1, scene: 0 });
+  assert.equal(system.calls.filter((call) => call[0] === "drag file").length, 1);
 });
 
 // Two controls at points, each with its Info View title, which the fake reads after a hover

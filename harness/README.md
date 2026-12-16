@@ -255,8 +255,10 @@ projects whose checks it runs beside it.
     `mouseDrag` that calls `performExternalDragDropOfFiles` does. The helper presses, moves 8
     points toward the slot, waits up to 1 s for the session's window, then moves to the slot,
     stays there 250 ms and releases. It throws, with the button released on the control, if
-    no session starts. The slot is found by the Accessibility title Live gives it, from the
-    track's and scene's names, and is refused unless exactly one empty slot has that title,
+    no session starts. A slot that holds a clip, or whose track shares its name with another
+    track, is refused before the pointer moves. The slot is found by the Accessibility title
+    Live gives it, from the track's and scene's names, and is refused unless exactly one empty
+    slot has that title,
     in view, with Live's main window on top at its centre. Live opens a plug-in's window over
     the Session view, so a wide editor covers the first tracks' slots: a slot under it is
     refused with an error that says so. Move the window clear first with `moveTo`.

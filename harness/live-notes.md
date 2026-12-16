@@ -321,6 +321,10 @@ JUCE says the mouse was dragged (ADR-0025).
   scenes, all 816, those out of view with frames outside the `Slots` group's, some over the
   browser. So the helper takes only a slot whose frame lies inside that group's. With the
   Arrangement shown, Live lists no slots.
+- The title names the track only by its name. With two audio tracks of one name, the first's
+  slot in a scene holding a clip and the second's empty, a drop aimed at the first's slot by
+  its title landed in the second's (13.0b30). So `dragFile` refuses a full slot and a track
+  whose name another track has, from what OSC reads (13.0b31).
 - Live opens a plug-in's window at (40, 60) on that Mac, and the Session view's slots start
   320 points from the left, so a window wider than about 280 points covers the first tracks'
   slots. AUDelay's is 484 points wide and covers the first two. `editor-guards.js` moves it to the bottom right

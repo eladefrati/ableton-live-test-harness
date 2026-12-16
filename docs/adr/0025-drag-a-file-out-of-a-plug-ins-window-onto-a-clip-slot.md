@@ -44,9 +44,11 @@ Measured on an Intel Mac, macOS 26.7.3, Live 13.0b30 (`harness/live-notes.md`):
 1. **A file drag is a gesture of its own.** `editor.dragFile(name, { track, scene })` drags
    from the control `name` of the plug-in's editor and drops on the clip slot of `track` and
    `scene` (indices). `drag` stays as ADR-0013 has it, for controls.
-2. **Live names the drop point.** The slot is the one element of the Session view's slots
-   whose Accessibility title is that of the empty slot of the track and scene, read over OSC
-   (their names). Its frame must lie inside the slots' group, so in view, and inside Live's main
+2. **Live names the drop point.** Live must say over OSC that the slot is empty
+   (`has_clip`) and that no other track has its track's name, since the slot's title names
+   the track only by its name and a namesake's empty slot would take the drop. The slot is
+   then the one element of the Session view's slots whose Accessibility title is that of the
+   empty slot of the track and scene, read over OSC (their names). Its frame must lie inside the slots' group, so in view, and inside Live's main
    window on screen, and Live's main window must be topmost at its centre. A slot under the
    plug-in's window is refused with an error that says so. The press point passes
    ADR-0008's checks. Both ends are checked before the button goes down. Anything else is
@@ -78,7 +80,8 @@ Measured on an Intel Mac, macOS 26.7.3, Live 13.0b30 (`harness/live-notes.md`):
 
 - A drop goes to a clip slot of the Session view only. The Arrangement isn't a target, and a
   slot with a clip, a slot scrolled out of view, or Live showing the Arrangement is refused.
-  Two tracks of one name, in one scene, give two slots of one title and are refused.
+  A slot whose track shares its name with another is refused, whether or not the other's
+  slot is empty: rename the track first.
 - Only a control that starts the session from its own mouse-drag handler, on a drag of a few
   points, is served. A source that starts it only once the pointer has left its window (an
   in-app drag that turns into a file drag) would start none within the wait and be refused;
