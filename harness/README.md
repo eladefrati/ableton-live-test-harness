@@ -259,11 +259,18 @@ projects whose checks it runs beside it.
     track's and scene's names, and is refused unless exactly one empty slot has that title,
     in view, with Live's main window on top at its centre. Live opens a plug-in's window over
     the Session view, so a wide editor covers the first tracks' slots: a slot under it is
-    refused with an error that says so, and a check drops on a slot the window leaves clear.
+    refused with an error that says so. Move the window clear first with `moveTo`.
     Whatever stops the drag before its drop, Stop included, cancels the session with Escape,
     so nothing is dropped. It resolves once the session has ended. Read the clip from Live
     (`has_clip`, the clip's `file_path` and `length`), polling briefly. The Arrangement isn't
     a target.
+  - `moveTo({x, y})` moves the window so that its top left is at `x`, `y`, whole points from
+    the screen's top left, through Accessibility, with no pointer (ADR-0026). It brings Live
+    to the front and resolves with where the window and its editor then are
+    (`{x, y, w, h, editor: {x, y, w, h}}`). A place where the window wouldn't fit on screen
+    is refused, moving nothing, and a window that ends anywhere else, as macOS keeps it below
+    the menu bar, throws, saying where it is. To clear a clip slot for `dragFile`, put it at
+    the bottom right of `liveMainWindow()`, left of which are the tracks a check makes.
   - `capture(file)` saves a PNG of the editor without Live's title bar.
   - `close()` closes the window.
 
@@ -526,10 +533,11 @@ projects whose checks it runs beside it.
   posts nothing and exits 3. A drag is refused too for a fraction of a point, for no
   distance, for over 400 points, and for an end off the screen. For the end off the screen,
   the check uses a point past the main display's top edge, or past its left edge where the
-  top is more than 400 points away. So the check assumes no display beyond either. A file
-  drag runs the cases that refuse before its press, with the plug-in's window moved to the
-  bottom right of Live's main window so that it covers no clip slot, and is refused too for a
-  clip slot the Session view doesn't list, for one scrolled out of view, and for a control
+  top is more than 400 points away. So the check assumes no display beyond either.
+  `moveTo` must refuse a place off the screen and throw for the screen's top. A file drag
+  runs the cases that refuse before its press, with the plug-in's window moved with `moveTo`
+  to the bottom right of Live's main window so that it covers no clip slot, and is refused
+  too for a clip slot the Session view doesn't list, for one scrolled out of view, and for a control
   that starts no file drag, the slider, whose button it releases. A case fails if the system
   turned the tap off during it.
   These cases are not run:
