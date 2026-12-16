@@ -3,7 +3,7 @@
 // takes files. The app brings itself to the front, as Live is in front for a drag out of a
 // plug-in's window, since the Escape that cancels a session goes to the front app.
 //
-//   file-drag-windows <file> [--no-session] [--hold-modifiers]
+//   file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>]
 //
 // Prints {"source", "target", "pid", "front"} once both are on screen: each {"window", "x", "y",
 // "w", "h"}, in points from the screen's top left, the app's process id, and whether the app
@@ -14,6 +14,8 @@
 // window at the dragging layer, came on screen and went. With --no-session the source starts no session. With --hold-modifiers it holds
 // Control, Option and Command down from the session's start, as a person who has just pressed
 // harness-computer-use's stop key may, until the session has ended, and prints {"held": true}.
+// With --session-late the source holds its main thread <ms> before it starts the session, as a
+// slow host may, and takes files itself, so a drop on it is reported, with "on": "source".
 //
 // SIGTERM ends it, and so does the end of the process that started it. It lets go of the
 // modifiers it holds first.
@@ -31,12 +33,13 @@ func event(_ type: String, _ more: [String: Any] = [:]) { printJSON(["type": typ
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 2 else {
-    FileHandle.standardError.write(Data("usage: file-drag-windows <file> [--no-session] [--hold-modifiers]\n".utf8))
+    FileHandle.standardError.write(Data("usage: file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>]\n".utf8))
     exit(1)
 }
 let file = URL(fileURLWithPath: arguments[1])
 let noSession = arguments.contains("--no-session")
 let holdModifiers = arguments.contains("--hold-modifiers")
+let sessionLateMs = arguments.firstIndex(of: "--session-late").flatMap { $0 + 1 < arguments.count ? UInt32(arguments[$0 + 1]) : nil }
 
 // Control, Option and Command, by key code, as press-key.swift names them.
 let MODIFIER_CODES: [CGKeyCode] = [59, 58, 55]
@@ -78,6 +81,17 @@ func watchSessionWindow() {
 
 final class Source: NSView, NSDraggingSource {
     var started = false
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        if sessionLateMs != nil { registerForDraggedTypes([.fileURL]) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
+        event("drop", ["path": urls.first?.path ?? "", "on": "source"])
+        return true
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with e: NSEvent) { started = false; event("down") }
     override func mouseUp(with e: NSEvent) { event("up") }
@@ -85,6 +99,7 @@ final class Source: NSView, NSDraggingSource {
         event("drag")
         guard !noSession, !started, let current = window?.currentEvent else { return }
         started = true
+        if let sessionLateMs { usleep(sessionLateMs * 1000) }
         let item = NSDraggingItem(pasteboardWriter: file as NSURL)
         let at = convert(current.locationInWindow, from: nil)
         item.setDraggingFrame(NSRect(x: at.x - 16, y: at.y - 16, width: 32, height: 32), contents: NSWorkspace.shared.icon(forFile: file.path))

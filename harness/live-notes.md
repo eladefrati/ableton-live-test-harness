@@ -314,6 +314,12 @@ JUCE says the mouse was dragged (ADR-0025).
   With Control, Option and Command held down, the Escape carrying no modifier flags still ended
   it with no drop, and no Force Quit window opened (measured between two windows of a test app,
   `checks/file-drag.js`). JUCE called the drag's callback for a cancelled session too.
+- A session can start after the release that should have cancelled it. Between the test app's
+  windows, a source that started its session 450 ms after its first drag event, Stop coming
+  at that event and the button released 300 ms later with no session yet, got the file
+  dropped on itself where the pointer was: the session started after the release, which it
+  then took as its drop. So a cancelled drag waits for a session as long as the gesture would
+  have, 1 s from its first drag event.
 - Live's Accessibility tree names the Session view's slots in a group titled `Slots`: an
   empty slot `in track <track name>, scene <n>`, with ` <scene name>` after `<n>` for a named
   scene, and a slot with a clip `<clip name>, stopped, in track ...`. The track name is the

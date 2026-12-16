@@ -66,6 +66,9 @@ Measured on an Intel Mac, macOS 26.7.3, Live 13.0b30 (`harness/live-notes.md`):
 5. **Once the session may have started, every way out cancels it.** From the first drag event
    on, a Stop, an ending signal or a failure before the release posts Escape, with no modifier
    flags, waits up to 2 s for the session's window to go, and then brings the button up. A
+   session not yet shown is waited for until decision 3's 1 s is up, since one that starts
+   after the button comes up drops the file where the pointer was; with none by then, the
+   button comes up as in decision 3. A
    release where the pointer is would drop the file there, and the editor itself may take
    files. Stopped, the helper exits as stopped (ADR-0012), saying that the drag was cancelled
    and nothing dropped. If the session's window is still there after the wait, the button

@@ -889,14 +889,12 @@ let FILE_DRAG_DWELL_MS = 250.0
 let FILE_DRAG_DWELL_EVERY_MS = 50.0
 // How long the session's window may take to go, after the drop or after Escape.
 let FILE_DRAG_GONE_MS = 2000.0
-// How long a release from a first move just posted waits for a session to show before it
-// counts as having none, so that a session about to start is cancelled, not dropped.
-let FILE_DRAG_SHOW_MS = 300.0
 let DRAGGING_LAYER = Int(CGWindowLevelForKey(.draggingWindow))
 
 // While a file drag's session may be running, from its first drag event until its release:
-// the control's app, and the session windows it had before the press.
-var fileDrag: (pid: Int, before: Set<Int>)? = nil
+// the control's app, the session windows it had before the press, and the time by which its
+// session must show, in uptime nanoseconds.
+var fileDrag: (pid: Int, before: Set<Int>, shownBy: UInt64)? = nil
 // What cancelling the session did, for the error to say: nil if nothing was cancelled.
 var fileDragCancelled: Bool? = nil
 var fileDragMayHaveDropped: Bool { fileDragCancelled == false }
@@ -931,18 +929,22 @@ func waitFor(_ ms: Double, _ done: () -> Bool) -> Bool {
 // Cancels a file drag's session before its button comes up anywhere but at the drop: Escape,
 // with no modifier flags, which ends the session with no drop also while Control, Option and
 // Command are held, then a wait for the session's window to go. A session not yet shown is
-// waited for a while, since it may be starting. Records what it did for the error.
+// waited for until the time the gesture would have waited for it, since a session that starts
+// after the button comes up drops the file where the pointer was. Records what it did for the
+// error.
 func cancelFileDrag() {
     guard let drag = fileDrag else { return }
     fileDrag = nil
-    guard waitFor(FILE_DRAG_SHOW_MS, { sessionShown(drag) }) else { return }
+    let now = DispatchTime.now().uptimeNanoseconds
+    let showMs = drag.shownBy > now ? Double(drag.shownBy - now) / 1_000_000 : 0
+    guard waitFor(showMs, { sessionShown((drag.pid, drag.before)) }) else { return }
     let source = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
         guard let key = CGEvent(keyboardEventSource: source, virtualKey: ESCAPE_KEY, keyDown: down) else { continue }
         key.flags = []
         key.post(tap: .cghidEventTap)
     }
-    fileDragCancelled = waitFor(FILE_DRAG_GONE_MS) { !sessionShown(drag) }
+    fileDragCancelled = waitFor(FILE_DRAG_GONE_MS) { !sessionShown((drag.pid, drag.before)) }
 }
 
 // The window at the point, front to back, leaving out a file drag's session windows, which
@@ -974,9 +976,11 @@ func dragFile(_ point: CGPoint, pid: Int, to target: CGPoint, targetId: Int) {
     let first = CGPoint(x: (point.x + (target.x - point.x) * scale).rounded(), y: (point.y + (target.y - point.y) * scale).rounded())
     post(.leftMouseDown, point)
     usleep(70_000)
-    fileDrag = (pid, before)
     post(.leftMouseDragged, first, moved: CGVector(dx: first.x - point.x, dy: first.y - point.y))
+    // Set once the first drag event is posted: a Stop that keeps it from being posted leaves no
+    // session to wait for.
     let shownBy = DispatchTime.now().uptimeNanoseconds + UInt64(FILE_DRAG_SESSION_MS * 1_000_000)
+    fileDrag = (pid, before, shownBy)
     while !sessionShown((pid, before)) {
         obeySignal()
         if let why = stopped() { halt(why) }

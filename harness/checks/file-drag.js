@@ -24,6 +24,10 @@
 //     the file.
 //   - SIGTERM once the session has started cancels it the same way, and the helper then dies
 //     by SIGTERM.
+//   - Stop at the source's first drag event, from a source that starts its session 450 ms
+//     later, as a slow host may, and takes files itself: the helper waits for the session and
+//     cancels it with Escape, so nothing is dropped where the first move left the pointer, and
+//     exits 3, saying so.
 //
 // It takes the pointer, so it refuses, posting nothing, anywhere but on the click host
 // ("clickHost" in harness/local.json). It brings its windows' app to the front. Exits 1 on
@@ -196,6 +200,21 @@ const CASES = [
       ].filter(Boolean);
     },
   })),
+  {
+    name: "Stop at the first drag event of a source that starts its session 450 ms later waits for the session and cancels it with Escape: "
+      + "nothing is dropped where the first move left the pointer, and the helper exits 3 saying so",
+    options: ["--session-late", "450"],
+    async failures(binaries, windows) {
+      windows.on("drag", () => fs.rmSync(TOKEN, { force: true }));
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, ...centre(windows.source), windows.target.window, ...centre(windows.target)]);
+      await sleep(EVENT_WAIT_MS);
+      return [
+        result.status !== 3 && `the helper exited ${result.status}, not 3: ${result.stderr}`,
+        !/stopped from its pill.*cancelling the file drag with Escape: nothing was dropped/.test(result.stderr) && `its error doesn't say Stop cancelled the drag: ${result.stderr}`,
+        ...cancelled(windows.events(), result.endedAt),
+      ].filter(Boolean);
+    },
+  },
   {
     name: "SIGTERM once the session has started cancels it with Escape: nothing is dropped, the session ends with no operation, and the helper dies by SIGTERM",
     async failures(binaries, windows) {
