@@ -84,7 +84,8 @@ Measured on an Intel Mac, macOS 26.7.3, Live 13.0b30 (`harness/live-notes.md`):
   in-app drag that turns into a file drag) would start none within the wait and be refused;
   that was not tried.
 - Live opens a plug-in's window over the Session view, so a wide editor covers the first
-  tracks' slots, and a check drops on a slot the window leaves clear.
+  tracks' slots, and a check drops on a slot the window leaves clear, or moves the window
+  first (ADR-0026).
 - The Escape that cancels a drag goes to the session, not to Live. A check after a cancelled
   drag still reads the slot, as for any press.
 - `harness/checks/file-drag.js` runs the gesture between two windows of its own, with no Live:
