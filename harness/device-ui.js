@@ -46,6 +46,10 @@
 //                                                  // that menu held open 2 s, closed with
 //                                                  // Escape; resolves with { openMs }
 //   await editor.drag("Button", { right: -60 });   // a horizontal slider; { up: 40 } a knob
+//   await editor.dragFile("Tile", { track: 1, scene: 0 });
+//                                                  // drags the file the control offers onto
+//                                                  // the empty clip slot of track 1, scene 0,
+//                                                  // in the Session view (ADR-0025)
 //   await editor.capture("/path/to/editor.png");   // the editor, without Live's title bar;
 //                                                  // resolves with its size: { w, h }
 //   await editor.close();
@@ -561,6 +565,9 @@ const machine = {
   // `button`: "right" for a right-click (ADR-0024), or none for a left click.
   clickEditor: (title, x, y, [w, h], ...button) => helper("click-editor", title, x, y, w, h, ...button),
   dragEditor: (title, x, y, [w, h], dx, dy) => helper("drag-editor", title, x, y, w, h, dx, dy),
+  // A file drag from the point of the editor onto the clip slot of the Session view whose
+  // Accessibility title is `slot` (ADR-0025).
+  dragFileEditor: (title, x, y, [w, h], slot) => helper("drag-file-editor", title, x, y, w, h, slot),
   // Closes Live's menu window `windowId` with Escape at `at` (Date.now()'s clock), if it is still
   // open with Live in front, and waits for it to go (ADR-0024): { escapedAt }, when Escape was
   // posted.
@@ -589,7 +596,7 @@ const machine = {
 
 // The system's calls that move the pointer or press its button, and closeMenu, which posts a
 // key as the helper's pointer calls post their events.
-const POINTER_CALLS = ["hover", "click", "drag", "clickDrag", "doubleClick", "clickEditor", "dragEditor", "closeMenu"];
+const POINTER_CALLS = ["hover", "click", "drag", "clickDrag", "doubleClick", "clickEditor", "dragEditor", "dragFileEditor", "closeMenu"];
 // Every call of the machine, by name. A test requires each to be classified.
 const MACHINE_CALLS = Object.keys(machine);
 
@@ -1161,6 +1168,23 @@ class PluginWindow {
     await this.system.dragEditor(this.title, x, y, this.size, dx, dy);
   }
 
+  // Drags the file the control `name` offers onto the empty clip slot of `track` and `scene`
+  // (indices) in the Session view (ADR-0025). The control must start the system's drag session
+  // on a drag of a few points. The helper finds the slot by the Accessibility title Live gives
+  // it, from the track's and the scene's names read here, and checks both ends before the
+  // button goes down. Whatever stops the drag before its drop cancels it with Escape. Resolves
+  // once the drop is posted and the session has ended; the clip is read from Live.
+  async dragFile(name, target) {
+    const { track, scene, ...other } = target ?? {};
+    const index = (n) => Number.isInteger(n) && n >= 0;
+    if (Object.keys(other).length || !index(track) || !index(scene)) {
+      throw new DeviceUiError(`A file drag needs { track, scene }, the indices of the clip slot to drop on. Not dragged`);
+    }
+    const slot = await clipSlotTitle(this.live, track, scene);
+    const [x, y] = await this.aim(name);
+    await this.system.dragFileEditor(this.title, x, y, this.size, slot);
+  }
+
   // The control's point in the editor, once the run may click and Live is in front.
   async aim(name) {
     const control = this.controls.get(name);
@@ -1192,6 +1216,17 @@ class PluginWindow {
   }
 }
 
+// The Accessibility title Live gives the empty clip slot of `track` and `scene` in the Session
+// view: "in track <track name>, scene <n>", n counted from 1, with " <scene name>" after it
+// when the scene has a name (ADR-0025).
+async function clipSlotTitle(live, track, scene) {
+  const [, trackName] = await live.query("/live/track/get/name", track);
+  const [, sceneName] = await live.query("/live/scene/get/name", scene);
+  if (typeof trackName !== "string") throw new DeviceUiError(`The set has no track ${track}. Not dragged`);
+  if (typeof sceneName !== "string") throw new DeviceUiError(`The set has no scene ${scene}. Not dragged`);
+  return `in track ${trackName}, scene ${scene + 1}${sceneName ? ` ${sceneName}` : ""}`;
+}
+
 // Opens the window of the plug-in `device` on `track` (indices), if it isn't open. `size` is
 // the editor's [w, h] and `controls` its controls' points ({ name: { x, y } }, from the
 // editor's top left), both in points; a press needs both.
@@ -1213,7 +1248,7 @@ async function openPluginWindow(live, { track, device, size, controls = {} }, sy
 }
 
 module.exports = {
-  DeviceUiError, openDeviceUi, openPluginWindow, captureWindow, liveWindows, liveMainWindow, readControls, readPanelWidth, pointControls, controlPoint,
+  DeviceUiError, openDeviceUi, openPluginWindow, clipSlotTitle, captureWindow, liveWindows, liveMainWindow, readControls, readPanelWidth, pointControls, controlPoint,
   infoTitle, readClickHost, hostname, runName, runScript, MEASURED_DEVICES, POINTER_CALLS, MACHINE_CALLS,
   stopped, clickToken, buildComputerUse, showComputerUse, askToClick, stopKeyOf,
 };

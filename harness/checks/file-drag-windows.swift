@@ -1,0 +1,170 @@
+// Two windows for file-drag.js (ADR-0025): a source that starts the system's drag session with a
+// file on its first drag event, as a plug-in's editor that offers a file does, and a target that
+// takes files. The app brings itself to the front, as Live is in front for a drag out of a
+// plug-in's window, since the Escape that cancels a session goes to the front app.
+//
+//   file-drag-windows <file> [--no-session] [--hold-modifiers]
+//
+// Prints {"source", "target", "pid", "front"} once both are on screen: each {"window", "x", "y",
+// "w", "h"}, in points from the screen's top left, the app's process id, and whether the app
+// came to the front within FRONT_WAIT_SECONDS. Then one line per event:
+// {"type": "down" | "drag" | "up" | "session" | "shown" | "entered" | "drop" | "ended" | "gone",
+// "at"}, when it came, in ms, with the path dropped for "drop" and the session's operation for
+// "ended" (0 when it was cancelled). "shown" and "gone" are when the session's window, the app's
+// window at the dragging layer, came on screen and went. With --no-session the source starts no session. With --hold-modifiers it holds
+// Control, Option and Command down from the session's start, as a person who has just pressed
+// harness-computer-use's stop key may, until the session has ended, and prints {"held": true}.
+//
+// SIGTERM ends it, and so does the end of the process that started it. It lets go of the
+// modifiers it holds first.
+
+import AppKit
+
+setvbuf(stdout, nil, _IOLBF, 0)
+
+func printJSON(_ value: [String: Any]) {
+    print(String(data: try! JSONSerialization.data(withJSONObject: value), encoding: .utf8)!)
+}
+
+func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+func event(_ type: String, _ more: [String: Any] = [:]) { printJSON(["type": type, "at": now()].merging(more) { $1 }) }
+
+let arguments = CommandLine.arguments
+guard arguments.count >= 2 else {
+    FileHandle.standardError.write(Data("usage: file-drag-windows <file> [--no-session] [--hold-modifiers]\n".utf8))
+    exit(1)
+}
+let file = URL(fileURLWithPath: arguments[1])
+let noSession = arguments.contains("--no-session")
+let holdModifiers = arguments.contains("--hold-modifiers")
+
+// Control, Option and Command, by key code, as press-key.swift names them.
+let MODIFIER_CODES: [CGKeyCode] = [59, 58, 55]
+var holding = false
+// A key event posted as the last thing a program does is lost, so each is followed by a wait.
+func setModifiers(down: Bool) {
+    guard holding != down else { return }
+    holding = down
+    for code in down ? MODIFIER_CODES : MODIFIER_CODES.reversed() {
+        CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap)
+        usleep(50_000)
+    }
+}
+
+// Whether the app has a window at the dragging layer on screen: a drag session's.
+func sessionWindowShown() -> Bool {
+    let layer = Int(CGWindowLevelForKey(.draggingWindow))
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.contains { ($0[kCGWindowLayer as String] as? Int) == layer && ($0[kCGWindowOwnerPID as String] as? Int) == Int(getpid()) }
+}
+
+// Reports the session's window coming on screen and going, looking every 10 ms off the main
+// thread, which the session's own tracking may hold.
+func watchSessionWindow() {
+    DispatchQueue.global().async {
+        var shown = false
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            let now = sessionWindowShown()
+            if now != shown {
+                shown = now
+                event(now ? "shown" : "gone")
+                if !now { return }
+            }
+            usleep(10_000)
+        }
+    }
+}
+
+final class Source: NSView, NSDraggingSource {
+    var started = false
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with e: NSEvent) { started = false; event("down") }
+    override func mouseUp(with e: NSEvent) { event("up") }
+    override func mouseDragged(with e: NSEvent) {
+        event("drag")
+        guard !noSession, !started, let current = window?.currentEvent else { return }
+        started = true
+        let item = NSDraggingItem(pasteboardWriter: file as NSURL)
+        let at = convert(current.locationInWindow, from: nil)
+        item.setDraggingFrame(NSRect(x: at.x - 16, y: at.y - 16, width: 32, height: 32), contents: NSWorkspace.shared.icon(forFile: file.path))
+        beginDraggingSession(with: [item], event: current, source: self)
+        event("session")
+        watchSessionWindow()
+        if holdModifiers {
+            setModifiers(down: true)
+            printJSON(["held": true])
+        }
+    }
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+    func draggingSession(_ session: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation) {
+        event("ended", ["operation": operation.rawValue])
+        setModifiers(down: false)
+    }
+    override func draw(_ rect: NSRect) { NSColor.systemBlue.setFill(); rect.fill() }
+}
+
+final class Target: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { event("entered"); return .copy }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
+        event("drop", ["path": urls.first?.path ?? ""])
+        return true
+    }
+    override func draw(_ rect: NSRect) { NSColor.systemGreen.setFill(); rect.fill() }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let screen = NSScreen.screens[0].frame
+// At [x, y, w, h], in points from the screen's top left.
+func window(_ rect: [Double], _ view: NSView) -> NSWindow {
+    let frame = NSRect(x: rect[0], y: screen.height - rect[1] - rect[3], width: rect[2], height: rect[3])
+    let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.contentView = view
+    window.level = .floating
+    window.orderFrontRegardless()
+    return window
+}
+let SOURCE_RECT = [100.0, 200.0, 300.0, 200.0]
+let TARGET_RECT = [700.0, 200.0, 300.0, 200.0]
+let windows = [window(SOURCE_RECT, Source(frame: .zero)), window(TARGET_RECT, Target(frame: .zero))]
+app.activate(ignoringOtherApps: true)
+
+func onScreen(_ window: NSWindow) -> Bool {
+    let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(window.windowNumber)) as? [[String: Any]] ?? []
+    return (list.first?[kCGWindowIsOnscreen as String] as? Bool) == true
+}
+
+func describe(_ window: NSWindow, _ rect: [Double]) -> [String: Any] {
+    ["window": window.windowNumber, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3]]
+}
+
+let FRONT_WAIT_SECONDS = 3.0
+let started = Date()
+// Says where both are once they are on screen and the app is in front, or has had its time.
+func announce() {
+    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
+    guard windows.allSatisfy(onScreen), front || Date().timeIntervalSince(started) > FRONT_WAIT_SECONDS else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: announce)
+        return
+    }
+    printJSON(["source": describe(windows[0], SOURCE_RECT), "target": describe(windows[1], TARGET_RECT), "pid": Int(getpid()), "front": front])
+}
+DispatchQueue.main.async(execute: announce)
+
+let parent = getppid()
+let signals = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+signal(SIGTERM, SIG_IGN)
+signals.setEventHandler { setModifiers(down: false); exit(0) }
+signals.resume()
+Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+    if getppid() != parent { setModifiers(down: false); exit(0) }
+}
+app.run()

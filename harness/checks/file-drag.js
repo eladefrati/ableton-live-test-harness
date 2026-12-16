@@ -1,0 +1,251 @@
+#!/usr/bin/env node
+"use strict";
+
+// Checks device-ui.swift's file drag (ADR-0025) with real mouse events and no Live, between two
+// windows of its own (checks/file-drag-windows.swift): a source that starts the system's drag
+// session with a file on its first drag event, as a plug-in's editor that offers a file does,
+// and a target that takes files. Each case runs the helper's drag-file from the source to the
+// target, with a click token as a run's helpers have (ADR-0012), and compares the helper's exit
+// status and error with what the windows report. drag-file-editor, which takes a plug-in's
+// window and a clip slot of Live's, runs the same gesture; editor-guards.js runs its refusals
+// in Live.
+//
+// The cases:
+//   - The drag drops the file on the target, and the session has ended, its window gone,
+//     before the helper returns.
+//   - A drop point where the target isn't the topmost window is refused, posting nothing.
+//   - A source that starts no session gets its button back, nothing is dropped, and the helper
+//     exits 1, saying that the control started no file drag.
+//   - Stop once the session has started cancels it with Escape: nothing is dropped, the
+//     session ends with no operation before the helper returns, and the helper exits 3, saying
+//     so. Again with Control, Option and Command held down from the session's start, as a
+//     person who has just pressed harness-computer-use's stop key may hold them; no modifier
+//     is left held after it. Again with Stop once the pointer is over the target, which takes
+//     the file.
+//   - SIGTERM once the session has started cancels it the same way, and the helper then dies
+//     by SIGTERM.
+//
+// It takes the pointer, so it refuses, posting nothing, anywhere but on the click host
+// ("clickHost" in harness/local.json). It brings its windows' app to the front. Exits 1 on
+// failure.
+//
+//   node harness/checks/file-drag.js
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const readline = require("node:readline");
+const { spawn } = require("node:child_process");
+const tools = require("../tools.js");
+const mac = require("../macos.js");
+const { hostname, readClickHost } = require("../device-ui.js");
+
+const HARNESS = path.join(__dirname, "..");
+// How long the windows have to report an event after the helper has ended.
+const EVENT_WAIT_MS = 500;
+// How long the windows have to show.
+const SHOW_WAIT_MS = 10000;
+
+// The click token every helper here is given, and the file dragged, in a folder of their own.
+const FOLDER = fs.mkdtempSync(path.join(os.tmpdir(), "file-drag-"));
+const TOKEN = path.join(FOLDER, "token");
+const FILE = path.join(FOLDER, "drop.wav");
+process.on("exit", () => fs.rmSync(FOLDER, { recursive: true, force: true }));
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Starts the windows and resolves once they are on screen: { source, target, pid, front,
+// events, on, end }. `events()` is what they reported so far; `on(type, act)` calls `act` at the
+// first event of that type; `end` stops them.
+async function showWindows(binary, options = []) {
+  const child = spawn(binary, [FILE, ...options], { stdio: ["ignore", "pipe", "inherit"] });
+  const events = [];
+  const waiting = new Map();
+  const ended = new Promise((resolve) => child.on("close", resolve));
+  const first = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`The windows didn't show within ${SHOW_WAIT_MS} ms`)), SHOW_WAIT_MS);
+    readline.createInterface({ input: child.stdout }).on("line", (line) => {
+      const said = JSON.parse(line);
+      if ("source" in said) {
+        clearTimeout(timer);
+        resolve(said);
+        return;
+      }
+      events.push(said);
+      const act = waiting.get(said.type);
+      if (act) {
+        waiting.delete(said.type);
+        act(said);
+      }
+    });
+    child.on("error", reject);
+    ended.then(() => reject(new Error("The windows ended before they showed")));
+  });
+  return {
+    ...first,
+    events: () => [...events],
+    on: (type, act) => waiting.set(type, act),
+    async end() {
+      child.kill();
+      await ended;
+    },
+  };
+}
+
+// Runs the helper with the click token in its environment, as a run does, and resolves with
+// how it ended: { status, stderr, endedAt }, the status being the signal that ended it, if one
+// did. `started(child)` is called once it runs.
+function runHelper(binary, args, started = () => {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(binary, args.map(String), { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HARNESS_COMPUTER_USE_TOKEN: TOKEN } });
+    let stderr = "";
+    child.stderr.on("data", (data) => { stderr += data; });
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve({ status: signal ?? code, stderr: stderr.trim(), endedAt: Date.now() }));
+    started(child);
+  });
+}
+
+const centre = (rect) => [Math.round(rect.x + rect.w / 2), Math.round(rect.y + rect.h / 2)];
+
+// The modifier keys the system reads as held now, by name.
+const HELD_MODIFIERS = `ObjC.import("AppKit");
+const flags = $.NSEvent.modifierFlags;
+[["shift", 0x20000], ["control", 0x40000], ["option", 0x80000], ["command", 0x100000]]
+  .filter(([, mask]) => flags & mask).map(([name]) => name).join(",")`;
+async function heldModifiers() {
+  return (await tools.run("osascript", ["-l", "JavaScript", "-e", HELD_MODIFIERS])).trim().split(",").filter(Boolean);
+}
+
+const of = (events, type) => events.filter((e) => e.type === type);
+
+// What differs, for a session that must have ended with no drop before the helper returned.
+function cancelled(events, endedAt) {
+  const ended = of(events, "ended");
+  const gone = of(events, "gone");
+  return [
+    of(events, "drop").length && `the file was dropped: ${JSON.stringify(of(events, "drop"))}`,
+    !of(events, "session").length && "the source started no session",
+    ended.length !== 1 ? `the session ended ${ended.length} times` : ended[0].operation !== 0 && `the session ended with operation ${ended[0].operation}, not none`,
+    !gone.length ? "the session's window never went" : gone[0].at > endedAt && `the session's window went ${Math.round(gone[0].at - endedAt)} ms after the helper had ended`,
+  ].filter(Boolean);
+}
+
+const CASES = [
+  {
+    name: "the drag drops the file on the target, and the session's window has gone before the helper returns",
+    async failures(binaries, windows) {
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, ...centre(windows.source), windows.target.window, ...centre(windows.target)]);
+      await sleep(EVENT_WAIT_MS);
+      const events = windows.events();
+      const drops = of(events, "drop");
+      const ended = of(events, "ended");
+      const gone = of(events, "gone");
+      return [
+        result.status !== 0 && `the helper exited ${result.status}: ${result.stderr}`,
+        (drops.length !== 1 || fs.realpathSync(drops[0].path) !== fs.realpathSync(FILE)) && `the target got ${JSON.stringify(drops)}, not one drop of ${FILE}`,
+        (ended.length !== 1 || ended[0].operation === 0) && `the session ended ${JSON.stringify(ended)}, not once with an operation`,
+        !gone.length ? "the session's window never went" : gone[0].at > result.endedAt && `the session's window went ${Math.round(gone[0].at - result.endedAt)} ms after the helper had ended`,
+      ].filter(Boolean);
+    },
+  },
+  {
+    name: "a drop point where the target isn't the topmost window is refused, posting nothing",
+    async failures(binaries, windows) {
+      // A point of the source's, given as the target's.
+      const [x, y] = centre(windows.source);
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, x, y, windows.target.window, x + 20, y]);
+      await sleep(EVENT_WAIT_MS);
+      const events = windows.events();
+      return [
+        result.status !== 1 && `the helper exited ${result.status}, not 1: ${result.stderr}`,
+        !/The window at the point is/.test(result.stderr) && `its error doesn't name the window at the point: ${result.stderr}`,
+        events.length && `the windows got ${JSON.stringify(events.map((e) => e.type))}`,
+      ].filter(Boolean);
+    },
+  },
+  {
+    name: "a source that starts no session gets its button back, nothing is dropped, and the helper exits 1 saying the control started no file drag",
+    options: ["--no-session"],
+    async failures(binaries, windows) {
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, ...centre(windows.source), windows.target.window, ...centre(windows.target)]);
+      await sleep(EVENT_WAIT_MS);
+      const types = windows.events().map((e) => e.type);
+      return [
+        result.status !== 1 && `the helper exited ${result.status}, not 1: ${result.stderr}`,
+        !/started no file drag/.test(result.stderr) && `its error doesn't say the control started no file drag: ${result.stderr}`,
+        types.join() !== "down,drag,up" && `the source got ${types.join(", ")}, not down, drag, up`,
+      ].filter(Boolean);
+    },
+  },
+  ...[["session", []], ["session", ["--hold-modifiers"]], ["entered", []]].map(([at, options]) => ({
+    name: `Stop ${at === "session" ? "once the session has started" : "with the pointer over the target"} cancels it with Escape`
+      + `${options.length ? ", with Control, Option and Command held" : ""}: nothing is dropped, `
+      + "the session ends with no operation before the helper returns, and the helper exits 3 saying so",
+    options,
+    async failures(binaries, windows) {
+      windows.on(at, () => fs.rmSync(TOKEN, { force: true }));
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, ...centre(windows.source), windows.target.window, ...centre(windows.target)]);
+      await sleep(EVENT_WAIT_MS);
+      const events = windows.events();
+      return [
+        result.status !== 3 && `the helper exited ${result.status}, not 3: ${result.stderr}`,
+        !/stopped from its pill.*cancelling the file drag with Escape: nothing was dropped/.test(result.stderr) && `its error doesn't say Stop cancelled the drag: ${result.stderr}`,
+        options.length && !events.some((e) => e.held) && "the windows didn't hold the modifiers",
+        ...cancelled(events, result.endedAt),
+      ].filter(Boolean);
+    },
+  })),
+  {
+    name: "SIGTERM once the session has started cancels it with Escape: nothing is dropped, the session ends with no operation, and the helper dies by SIGTERM",
+    async failures(binaries, windows) {
+      let helper;
+      windows.on("session", () => helper.kill("SIGTERM"));
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, ...centre(windows.source), windows.target.window, ...centre(windows.target)], (child) => { helper = child; });
+      await sleep(EVENT_WAIT_MS);
+      return [
+        result.status !== "SIGTERM" && `the helper ended ${result.status}, not by SIGTERM: ${result.stderr}`,
+        !/cancelling the file drag with Escape: nothing was dropped/.test(result.stderr) && `its error doesn't say the drag was cancelled: ${result.stderr}`,
+        ...cancelled(windows.events(), result.endedAt),
+      ].filter(Boolean);
+    },
+  },
+];
+
+async function main() {
+  if (hostname() !== readClickHost()) {
+    throw new Error(`file-drag.js posts real mouse events, so it runs only on the click host ("clickHost" in harness/local.json), which ${hostname()} isn't. Nothing posted`);
+  }
+  fs.writeFileSync(FILE, Buffer.alloc(1000));
+  const binaries = {
+    helper: await tools.helperBinary(path.join(HARNESS, "device-ui.swift")),
+    windows: await tools.helperBinary(path.join(HARNESS, "checks", "file-drag-windows.swift")),
+  };
+  // The helper refuses while the display sleeps, since the session reports the screen locked.
+  const display = await mac.keepDisplayOn();
+  const report = (name, failed) => {
+    console.log(failed.length ? `FAIL: ${name}: ${failed.join("; ")}` : `PASS: ${name}`);
+    if (failed.length) process.exitCode = 1;
+  };
+  try {
+    for (const test of CASES) {
+      fs.writeFileSync(TOKEN, "");
+      const windows = await showWindows(binaries.windows, test.options);
+      let failed;
+      try {
+        failed = windows.front ? await test.failures(binaries, windows) : ["the windows' app didn't come to the front"];
+      } finally {
+        await windows.end();
+      }
+      const held = await heldModifiers();
+      report(test.name, [...failed, held.length && `modifier keys were left held: ${held.join(", ")}`].filter(Boolean));
+    }
+  } finally {
+    display.stop();
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

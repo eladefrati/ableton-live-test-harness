@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-// Checks what device-ui.swift's click-editor, its right-click (ADR-0024) included, and
-// drag-editor refuse (ADR-0008), in Live, on
+// Checks what device-ui.swift's click-editor, its right-click (ADR-0024) included,
+// drag-editor, and drag-file-editor (ADR-0025) refuse (ADR-0008), in Live, on
 // the editor of Apple's AUDelay, which every Mac has. pointer-guards.js can't run these two,
 // because they take only a plug-in window of Live's, whose editor they read from Live through
 // Accessibility. The check adds an audio track with AUDelay, opens its window, and runs the
@@ -17,7 +17,13 @@
 // edge, a drag by a distance the helper refuses or one that would end off the screen; for
 // the plug-in's window closed; for a stopped run, whose token is gone; for a coordinate that
 // is no number; and last for a notification's banner that covers the screen for longer than
-// the 10 s the helper waits for it to go. Not run: the locked screen, since staging it would
+// the 10 s the helper waits for it to go. drag-file-editor runs the cases that refuse before its
+// press, against the empty clip slot of the check's track in its first scene, with the
+// plug-in's window moved to the bottom right of Live's main window, through System Events, so
+// that it doesn't cover the slot; and three of its own: a clip slot the Session view doesn't
+// list, one scrolled out of view, and the slider, which starts no file drag, whose button comes
+// back with the drag refused.
+// Its drop is checked by file-drag.js and, with a plug-in brought for it, in Live. Not run: the locked screen, since staging it would
 // lock the Mac; a point under harness-computer-use's pill, which AUDelay's editor can't reach
 // (it lies 194 points below the top of its window, which macOS keeps below the menu bar);
 // two windows of the editor's title, which Live doesn't show at once, since it hides the
@@ -37,7 +43,7 @@ const { execFile, spawn } = require("node:child_process");
 const tools = require("../tools.js");
 const mac = require("../macos.js");
 const { connect } = require("../live.js");
-const { hostname, readClickHost, openPluginWindow } = require("../device-ui.js");
+const { hostname, readClickHost, openPluginWindow, clipSlotTitle, liveMainWindow } = require("../device-ui.js");
 
 const HARNESS = path.join(__dirname, "..");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -78,24 +84,33 @@ const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const swift = (n) => (Number.isInteger(n) ? `${n}.0` : String(n));
 const BY_STOP = "harness-computer-use was stopped from its pill: this run clicks no more, and the helper held no button";
 const USAGE = "usage: device-ui click-editor <title> <x> <y> <w> <h> [right] | drag-editor <title> <x> <y> <w> <h> <dx> <dy>";
+const FILE_USAGE = "usage: device-ui drag-file-editor <title> <x> <y> <w> <h> <slot>";
+// How far a file drag's first move goes, and how long the helper waits for its session
+// (device-ui.swift).
+const FILE_DRAG_FIRST_MOVE = 8;
+const FILE_DRAG_SESSION_MS = 1000;
 
-// The helper's arguments for a command ("click", "right" for a right-click, or "drag") at the
-// point `at` of the editor, in points from its top left, with the editor's `size` and, for a
-// drag, the distance `drag` ([dx, dy]).
-function commandLine(command, title, { at = SLIDER, size = SIZE, drag = DRAG } = {}) {
+// The helper's arguments for a command ("click", "right" for a right-click, "drag", or "file"
+// for a file drag) at the point `at` of the editor, in points from its top left, with the
+// editor's `size` and, for a drag, the distance `drag` ([dx, dy]), for a file drag the clip
+// slot's title `slot`.
+function commandLine(command, title, { at = SLIDER, size = SIZE, drag = DRAG, slot } = {}) {
   const numbers = [at.x, at.y, ...size, ...(command === "drag" ? drag : [])];
-  return [command === "drag" ? "drag-editor" : "click-editor", title, ...numbers.map(String), ...(command === "right" ? ["right"] : [])];
+  const verb = { drag: "drag-editor", file: "drag-file-editor" }[command] ?? "click-editor";
+  return [verb, title, ...numbers.map(String), ...(command === "right" ? ["right"] : []), ...(command === "file" ? [slot] : [])];
 }
 // How a command is named in the check's report.
-const named = (command) => (command === "right" ? "click-editor right" : `${command}-editor`);
+const named = (command) => ({ right: "click-editor right", file: "drag-file-editor" })[command] ?? `${command}-editor`;
 
 const ALL = ["click", "right", "drag"];
+// The commands a refusal before the press applies to.
+const REFUSING = [...ALL, "file"];
 // A refusal: no event, the value unchanged.
 const refused = (stderr) => ({ status: 1, stderr, events: "none", value: "same" });
 const outside = (name, at) => ({
   name: `a point ${name} is refused`,
-  commands: ALL,
-  args: (command, the) => commandLine(command, the.title, { at: at(the) }),
+  commands: REFUSING,
+  args: (command, the) => commandLine(command, the.title, { at: at(the), slot: the.slot }),
   ...refused((the) => {
     const { x, y } = at(the);
     return new RegExp(`^${literal(`${swift(x)}, ${swift(y)} isn't inside the editor of ${the.title}, ${swift(SIZE[0])} x ${swift(SIZE[1])} points`)}$`);
@@ -104,8 +119,8 @@ const outside = (name, at) => ({
 const DISTANCE = (dx, dy) => new RegExp(`^${literal(`A drag moves whole points, at least 1 on its longer axis and at most ${MAX_DRAG} on either, not ${swift(dx)}, ${swift(dy)}`)}$`);
 const wrongSize = (name, size) => ({
   name: `an editor that isn't the size given is refused, ${name}`,
-  commands: ALL,
-  args: (command, the) => commandLine(command, the.title, { size }),
+  commands: REFUSING,
+  args: (command, the) => commandLine(command, the.title, { size, slot: the.slot }),
   ...refused((the) => new RegExp(`^${literal(`The editor of ${the.title} is ${swift(SIZE[0])} x ${swift(SIZE[1])} points, not ${swift(size[0])} x ${swift(size[1])}`)}$`)),
 });
 // A drag from the point that ends a point past the main display's top edge, or else its left
@@ -134,7 +149,7 @@ const CASES = [
   {
     name: "a click, a right-click and a drag reach the editor",
     commands: ALL,
-    args: (command, the) => commandLine(command, the.title),
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
     status: 0,
     events: (command) => command,
     value: (command) => (command === "drag" ? "dragged" : "any"),
@@ -146,14 +161,14 @@ const CASES = [
       const overlay = await showOverlay(rig.binaries.overlay);
       return () => overlay.end();
     },
-    args: (command, the) => commandLine(command, the.title),
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
     status: 0,
     events: (command) => command,
     value: (command) => (command === "drag" ? "dragged" : "any"),
   },
   {
     name: "a window of another app over the point is refused, and the helper names it",
-    commands: ALL,
+    commands: REFUSING,
     setup: async (the, rig) => {
       const target = await showTarget(rig.binaries.target, [the.px - 20, the.py - 20, 40, 40]);
       the.over = target.window;
@@ -162,12 +177,12 @@ const CASES = [
         if (received.length) return `the window over the point received ${JSON.stringify(received)}`;
       };
     },
-    args: (command, the) => commandLine(command, the.title),
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
     ...refused((the) => new RegExp(`^The window at the point is pointer-target\\S* ${the.over}, not ${the.window}$`)),
   },
   {
     name: "a window that comes over the point during the hover gets no button event, and the helper names it",
-    commands: ALL,
+    commands: REFUSING,
     // The tap suspends the helper at the hover's first move, which is off the point
     // (device-ui.swift).
     setup: async (the, rig) => {
@@ -194,7 +209,7 @@ const CASES = [
         try { process.kill(frozen, "SIGCONT"); } catch { /* it has ended */ }
       }
     },
-    args: (command, the) => commandLine(command, the.title),
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
     status: 1,
     stderr: (the) => new RegExp(`^The window at the point is pointer-target\\S* ${the.cover?.window}, not ${the.window}$`),
     events: "moves",
@@ -221,21 +236,21 @@ const CASES = [
   },
   {
     name: "a plug-in window that isn't open is refused",
-    commands: ALL,
+    commands: REFUSING,
     setup: async (the, rig) => {
       await rig.plugin.close();
       return () => rig.plugin.setOpen(true);
     },
-    args: (command, the) => commandLine(command, the.title),
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
     ...refused((the) => new RegExp(`^${literal(`The plug-in window ${the.title} isn't on screen`)}$`)),
   },
   {
     name: "a run that was stopped, its token gone, posts nothing",
-    commands: ALL,
+    commands: REFUSING,
     setup: async () => {
       fs.rmSync(TOKEN);
     },
-    args: (command, the) => commandLine(command, the.title),
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
     status: 3,
     stderr: () => new RegExp(`^${literal(BY_STOP)}$`),
     events: "none",
@@ -243,14 +258,51 @@ const CASES = [
   },
   {
     name: "a coordinate that is no number is refused",
-    commands: ALL,
-    args: (command, the) => commandLine(command, the.title).map((arg, i) => (i === 2 ? "left" : arg)),
-    ...refused(() => new RegExp(`^${literal(USAGE)}$`)),
+    commands: REFUSING,
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }).map((arg, i) => (i === 2 ? "left" : arg)),
+    status: 1,
+    events: "none",
+    value: "same",
+    stderr: (the, command) => new RegExp(`^${literal(command === "file" ? FILE_USAGE : USAGE)}$`),
+  },
+  {
+    name: "a clip slot the Session view doesn't list is refused",
+    commands: ["file"],
+    args: (command, the) => commandLine(command, the.title, { slot: `${the.slot} missing` }),
+    ...refused((the) => new RegExp(`^${literal(`The Session view shows no clip slot titled "${the.slot} missing": is the slot empty?`)}$`)),
+  },
+  {
+    name: "a clip slot scrolled out of the Session view's slots, which Live still lists, is refused",
+    commands: ["file"],
+    // 40 more scenes, the last selected, so that Live scrolls the first scene out of view.
+    setup: async (the, rig) => {
+      const before = (await rig.live.query("/live/song/get/num_scenes"))[0];
+      for (let i = 0; i < 40; i++) rig.live.send("/live/song/create_scene", -1);
+      rig.live.send("/live/view/set/selected_scene", before + 39);
+      await rig.live.sync();
+      await sleep(500);
+      return async () => {
+        for (let scene = before + 39; scene >= before; scene--) rig.live.send("/live/song/delete_scene", scene);
+        rig.live.send("/live/view/set/selected_scene", 0);
+        await rig.live.sync();
+      };
+    },
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
+    ...refused((the) => new RegExp(`^${literal(`The clip slot "${the.slot}" at `)}.* is scrolled out of the Session view's slots at .*$`)),
+  },
+  {
+    name: "a control that starts no file drag gets its button back, and the drag is refused",
+    commands: ["file"],
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
+    status: 1,
+    stderr: (the) => new RegExp(`^${literal(`The control at ${swift(the.px)}, ${swift(the.py)} started no file drag within ${FILE_DRAG_SESSION_MS} ms of a drag of ${FILE_DRAG_FIRST_MOVE} points`)}$`),
+    events: "file",
+    value: "any",
   },
   // Last, because the cover stays up about 5 s after the last notification.
   {
     name: "a notification's cover over the screen for longer than the helper waits is refused",
-    commands: ALL,
+    commands: REFUSING,
     setup: async () => {
       await notify();
       await sleep(BANNER_WAIT_MS);
@@ -258,7 +310,7 @@ const CASES = [
     during: async (the, rig, helper) => {
       while ((await within(BANNER_EVERY_MS, helper.ended)) === null) await notify();
     },
-    args: (command, the) => commandLine(command, the.title),
+    args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
     ...refused(() => new RegExp(`^A notification has covered the screen for ${NOTIFICATION_WAIT_MS / 1000} s$`)),
     atLeastMs: NOTIFICATION_WAIT_MS,
   },
@@ -366,6 +418,17 @@ function startHelper(binary, args) {
   return { pid: child.pid, ended };
 }
 
+// Moves the plug-in's window to the bottom right of Live's main window, where it covers none of
+// the Session view's clip slots, through System Events, and resolves with a function that moves
+// it back.
+async function moveClear(plugin) {
+  const found = await plugin.locate();
+  const main = await liveMainWindow();
+  const moveTo = (x, y) => mac.osascript(`tell application "System Events" to tell process "Live" to set position of window "${plugin.title}" to {${x}, ${y}}`);
+  await moveTo(Math.round(main.x + main.w - found.w - 10), Math.round(main.y + main.h - found.h - 10));
+  return () => moveTo(found.x, found.y);
+}
+
 // The plug-in window and its editor, in points on the screen, with Live brought to the front,
 // where alone it shows a plug-in's window, and the window waited for.
 async function findEditor(plugin) {
@@ -381,6 +444,9 @@ function expectedEvents(kind, the) {
   if (kind === "right") return [{ type: "right-down", x, y }, { type: "right-up", x, y }];
   if (kind === "drag") return [{ type: "down", x, y }, { type: "drag", x: x + DRAG[0], y: y + DRAG[1], dx: DRAG[0], dy: DRAG[1] }, { type: "up" }];
   if (kind === "moves") return [{ type: "move", x: x - 15, y: y - 10 }, { type: "move", x, y }];
+  // A file drag whose control started no session: its first move, toward the slot, and the
+  // button back where the pointer then is.
+  if (kind === "file") return [{ type: "down", x, y }, { type: "drag" }, { type: "up" }];
   return [];
 }
 const matches = (seen, expected) => seen.length === expected.length
@@ -395,7 +461,7 @@ async function failures(test, command, rig) {
   await rig.live.sync();
   await sleep(200);
   const editor = await findEditor(rig.plugin);
-  const the = { ...editor, px: editor.x + SLIDER.x, py: editor.y + SLIDER.y };
+  const the = { ...editor, px: editor.x + SLIDER.x, py: editor.y + SLIDER.y, slot: rig.slot };
   const undo = test.setup ? await test.setup(the, rig) : null;
   const disabled = rig.tap.disabled();
   let [ended, took, during, undone] = [null, 0, null, null];
@@ -420,7 +486,7 @@ async function failures(test, command, rig) {
     during,
     undone,
     ended.status !== test.status && `the helper exited ${ended.status}, not ${test.status}${ended.stderr && `, with "${ended.stderr}"`}`,
-    ended.status === test.status && test.stderr && !test.stderr(the).test(ended.stderr) && `the helper's error was "${ended.stderr}", not ${test.stderr(the)}`,
+    ended.status === test.status && test.stderr && !test.stderr(the, command).test(ended.stderr) && `the helper's error was "${ended.stderr}", not ${test.stderr(the, command)}`,
     !matches(posted, expected) && `the helper posted ${JSON.stringify(posted)}, not ${JSON.stringify(expected)}`,
     kind === "none" && the.posted.length && `the helper posted ${JSON.stringify(the.posted)}`,
     wanted === "same" && Math.abs(value - FROM) > VALUE_TOLERANCE && `${PARAMETER} went from ${FROM} to ${value}`,
@@ -457,12 +523,18 @@ async function main() {
       throw new Error(`AUDelay's editor is ${editor.w} x ${editor.h} points, not the ${SIZE.join(" x ")} this check was written for`);
     }
     tap = await startTap(binaries.tap);
-    const rig = { live, track, device, parameter, plugin, binaries, tap };
+    const rig = { live, track, device, parameter, plugin, binaries, tap, slot: await clipSlotTitle(live, track, 0) };
+    // A case that can't be run fails, and the next is run.
+    const run = async (test, command) => report(`${named(command)}: ${test.name}`, await failures(test, command, rig).catch((error) => [`the case couldn't run: ${error.message}`]));
     for (const test of CASES) {
-      for (const command of test.commands) {
-        // A case that can't be run fails, and the next is run.
-        report(`${named(command)}: ${test.name}`, await failures(test, command, rig).catch((error) => [`the case couldn't run: ${error.message}`]));
-      }
+      for (const command of test.commands.filter((c) => c !== "file")) await run(test, command);
+    }
+    // The file drag's cases, with the plug-in's window clear of the clip slot.
+    const restore = await moveClear(plugin);
+    try {
+      for (const test of CASES.filter((t) => t.commands.includes("file"))) await run(test, "file");
+    } finally {
+      await restore();
     }
   } finally {
     if (tap) await tap.end();

@@ -294,6 +294,38 @@ mouse-down (ADR-0024).
   right-click's helper had returned. The plug-in, counting from the right-click's press,
   measured its menu open 0.44 to 0.54 s longer than that.
 
+### File drags out of a plug-in's window
+
+Measured in Live 13.0b30 on macOS 26.7.3, on an Intel Mac at 2 pixels per point, on a JUCE
+editor whose tile calls `performExternalDragDropOfFiles` with a WAV from its `mouseDrag`, once
+JUCE says the mouse was dragged (ADR-0025).
+
+- The session starts from the first drag event the tile handles, 8 points from the press. It
+  shows 30 to 90 ms later as a window of Live's at the dragging layer (500), 1792 x 1120 points
+  at (0, 0) on a display of 1792 x 1120 points. That window is topmost at every point until the
+  session ends, so a check of the window at a point during a drag leaves it out.
+- A drag event at an empty clip slot of an audio track in the Session view and the release
+  there made a clip of the file in that slot: named after the file, its `file_path` the file
+  where the plug-in wrote it, 2 beats long for 1 s at 120 BPM. The clip read back over OSC 48
+  to 84 ms after `dragFile` had returned, which waits for the session's window to go. One drag
+  event at the slot and the release with no wait between them made the clip too, the session
+  having started only after the release was posted.
+- Escape posted during the session ended it with no drop about 0.6 s later, with Live in front.
+  With Control, Option and Command held down, the Escape carrying no modifier flags still ended
+  it with no drop, and no Force Quit window opened (measured between two windows of a test app,
+  `checks/file-drag.js`). JUCE called the drag's callback for a cancelled session too.
+- Live's Accessibility tree names the Session view's slots in a group titled `Slots`: an
+  empty slot `in track <track name>, scene <n>`, with ` <scene name>` after `<n>` for a named
+  scene, and a slot with a clip `<clip name>, stopped, in track ...`. The track name is the
+  one OSC reads. Every slot is listed, those scrolled out of view too: with 17 tracks and 48
+  scenes, all 816, those out of view with frames outside the `Slots` group's, some over the
+  browser. So the helper takes only a slot whose frame lies inside that group's. With the
+  Arrangement shown, Live lists no slots.
+- Live opens a plug-in's window at (40, 60) on that Mac, and the Session view's slots start
+  320 points from the left, so a window wider than about 280 points covers the first tracks'
+  slots. AUDelay's is 484 points wide and covers the first two. `editor-guards.js` moves it to the bottom right
+  of Live's main window, through System Events, for its file drag cases.
+
 ## Stop, the stop key, and the window server
 
 ### Stop

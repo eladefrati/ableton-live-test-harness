@@ -56,11 +56,24 @@
 //                                     drags from <x> <y> as drag does, with no hover there, and
 //                                     prints {"gapMs"}: the time from the release to the
 //                                     drag's press as posted (ADR-0022)
+//   device-ui drag-file <window> <x> <y> <target> <tx> <ty>
+//   device-ui drag-file-editor <title> <x> <y> <w> <h> <slot>
+//                                     drags a file out of a control that starts the system's
+//                                     drag session when dragged (ADR-0025): presses at <x> <y>,
+//                                     moves FILE_DRAG_FIRST_MOVE points toward the drop point,
+//                                     waits for the session, then moves to the drop point,
+//                                     stays there FILE_DRAG_DWELL_MS and releases. drag-file
+//                                     drops at <tx> <ty> of the window <target>; drag-file-editor
+//                                     drags from the point of the plug-in window's editor, as
+//                                     click-editor, and drops at the centre of the clip slot of
+//                                     Live's Session view whose Accessibility title is <slot>
 //
 // hover, click and drag refuse, posting nothing, unless the screen is unlocked and <window> is
 // the topmost window at the point, which a click and a drag check again after their hover,
 // before the button goes down; the editor's commands also unless the point is inside the
-// editor and the editor is the size given; a drag also unless each of its moves is whole
+// editor and the editor is the size given; a file drag also unless its window <target> is the
+// topmost at the drop point, or, from the editor, unless exactly one slot has the title given,
+// inside Live's main window, which is topmost at its centre; a drag also unless each of its moves is whole
 // points, at least 1 on its longer axis and at most MAX_DRAG on either, and ends on a screen,
 // and its hold is whole ms from 1 to MAX_HOLD_MS. click-drag refuses as a click and a drag do,
 // both points checked before the click, and unless its wait is whole ms from 1 to MAX_HOLD_MS;
@@ -86,6 +99,8 @@
 // more (ADR-0022), and a timed double-click stopped after its first click (ADR-0023). A
 // helper that fails, or is sent SIGINT, SIGQUIT, SIGTERM or SIGHUP, while it holds the button
 // or Shift releases them before it ends: by that signal, or with status 131 after SIGQUIT.
+// A file drag's release before its drop first cancels its session with Escape, and exits 4 if
+// the session didn't end, since the release may then have dropped the file (ADR-0025).
 
 import AppKit
 import ApplicationServices
@@ -163,8 +178,8 @@ func fail(_ message: String) -> Never {
     afterFirstRelease()
     let clicked = clickedAt.map { " (the click at \($0.x), \($0.y) had happened)" }
         ?? firstClickAt.map { " (the first click of the double-click at \($0.x), \($0.y) had happened)" } ?? ""
-    FileHandle.standardError.write(Data((message + clicked + "\n").utf8))
-    exit(1)
+    FileHandle.standardError.write(Data((message + clicked + fileDragNote() + "\n").utf8))
+    exit(fileDragMayHaveDropped ? HAPPENED_STATUS : 1)
 }
 
 func printJSON(_ value: Any) {
@@ -478,6 +493,8 @@ func pressShift() {
 @discardableResult func release() -> CGPoint? {
     defer { releaseShift() }
     guard let up = held else { return nil }
+    // A release during a file drag's session would drop the file where the pointer is.
+    cancelFileDrag()
     let point = CGEvent(source: nil)?.location ?? up.location
     buttonUp(point)
     return point
@@ -498,6 +515,8 @@ func obeySignal() {
     guard signalled != 0 else { return }
     release()
     afterFirstRelease()
+    let note = fileDragNote()
+    if !note.isEmpty { FileHandle.standardError.write(Data("The helper was signalled\(note)\n".utf8)) }
     if signalled == SIGQUIT { exit(128 + SIGQUIT) }
     signal(signalled, SIG_DFL)
     raise(signalled)
@@ -513,8 +532,8 @@ func halt(_ why: String) -> Never {
     let released = release()
     obeySignal()
     let did = released.map { "released the button at \($0.x), \($0.y)" } ?? "held no button"
-    FileHandle.standardError.write(Data("\(why), and the helper \(did)\n".utf8))
-    exit(STOPPED_STATUS)
+    FileHandle.standardError.write(Data("\(why), and the helper \(did)\(fileDragNote())\n".utf8))
+    exit(fileDragMayHaveDropped ? HAPPENED_STATUS : STOPPED_STATUS)
 }
 
 // The one function a hover's, a click's and a drag's events leave from, the button-up apart
@@ -819,6 +838,164 @@ func closeMenu(_ id: Int, at: Double) {
     printJSON(["escapedAt": escaped])
 }
 
+// A file drag (ADR-0025). The control starts the system's drag session on a drag event; the
+// session shows as a window of the control's app at the dragging layer, topmost everywhere,
+// until it ends.
+let FILE_DRAG_FIRST_MOVE = 8.0
+let FILE_DRAG_SESSION_MS = 1000.0
+let FILE_DRAG_DWELL_MS = 250.0
+let FILE_DRAG_DWELL_EVERY_MS = 50.0
+// How long the session's window may take to go, after the drop or after Escape.
+let FILE_DRAG_GONE_MS = 2000.0
+// How long a release from a first move just posted waits for a session to show before it
+// counts as having none, so that a session about to start is cancelled, not dropped.
+let FILE_DRAG_SHOW_MS = 300.0
+let DRAGGING_LAYER = Int(CGWindowLevelForKey(.draggingWindow))
+
+// While a file drag's session may be running, from its first drag event until its release:
+// the control's app, and the session windows it had before the press.
+var fileDrag: (pid: Int, before: Set<Int>)? = nil
+// What cancelling the session did, for the error to say: nil if nothing was cancelled.
+var fileDragCancelled: Bool? = nil
+var fileDragMayHaveDropped: Bool { fileDragCancelled == false }
+
+func fileDragNote() -> String {
+    switch fileDragCancelled {
+    case true: return ", after cancelling the file drag with Escape: nothing was dropped"
+    case false: return ", but the file drag's session was still on screen \(Int(FILE_DRAG_GONE_MS)) ms after Escape: the file may have been dropped where the pointer was"
+    default: return ""
+    }
+}
+
+// The windows of the app `pid` at the dragging layer, on screen.
+func sessionWindows(_ pid: Int) -> Set<Int> {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return Set(list.filter { ($0[kCGWindowLayer as String] as? Int) == DRAGGING_LAYER && ($0[kCGWindowOwnerPID as String] as? Int) == pid }.map(number))
+}
+
+func sessionShown(_ drag: (pid: Int, before: Set<Int>)) -> Bool { !sessionWindows(drag.pid).subtracting(drag.before).isEmpty }
+
+// Waits up to `ms` for `done`, looking every 10 ms. Posts nothing, and doesn't look for Stop:
+// it runs on the ways out too.
+func waitFor(_ ms: Double, _ done: () -> Bool) -> Bool {
+    let deadline = Date().addingTimeInterval(ms / 1000)
+    while !done() {
+        if Date() >= deadline { return false }
+        usleep(10_000)
+    }
+    return true
+}
+
+// Cancels a file drag's session before its button comes up anywhere but at the drop: Escape,
+// with no modifier flags, which ends the session with no drop also while Control, Option and
+// Command are held, then a wait for the session's window to go. A session not yet shown is
+// waited for a while, since it may be starting. Records what it did for the error.
+func cancelFileDrag() {
+    guard let drag = fileDrag else { return }
+    fileDrag = nil
+    guard waitFor(FILE_DRAG_SHOW_MS, { sessionShown(drag) }) else { return }
+    let source = CGEventSource(stateID: .hidSystemState)
+    for down in [true, false] {
+        guard let key = CGEvent(keyboardEventSource: source, virtualKey: ESCAPE_KEY, keyDown: down) else { continue }
+        key.flags = []
+        key.post(tap: .cghidEventTap)
+    }
+    fileDragCancelled = waitFor(FILE_DRAG_GONE_MS) { !sessionShown(drag) }
+}
+
+// The window at the point, front to back, leaving out a file drag's session windows, which
+// cover every point while it lasts.
+func requireOnTopDuringDrag(_ id: Int, _ point: CGPoint) {
+    guard let top = clickableWindows().first(where: { ($0[kCGWindowLayer as String] as? Int) != DRAGGING_LAYER && bounds($0).contains(point) })
+    else { fail("No window at the drop point") }
+    if number(top) != id {
+        fail("The window at the drop point is now \(top[kCGWindowOwnerName as String] ?? "?") \(number(top)), not \(id)")
+    }
+}
+
+func ownerPid(_ id: Int) -> Int {
+    guard let window = clickableWindows().first(where: { number($0) == id }), let pid = window[kCGWindowOwnerPID as String] as? Int
+    else { fail("The window \(id) isn't on screen") }
+    return pid
+}
+
+// Presses at `point`, moves FILE_DRAG_FIRST_MOVE points toward `target`, and waits for the
+// session that the control of the app `pid` starts. Then moves to `target`, in the window
+// `targetId`, posts a drag event there every FILE_DRAG_DWELL_EVERY_MS for FILE_DRAG_DWELL_MS, so
+// the target sees the drag before the drop, checks the window is still topmost there, and
+// releases: the drop. Waits for the session's window to go, since it covers every point and
+// the next press would find it on top. Both ends were checked before (ADR-0025).
+func dragFile(_ point: CGPoint, pid: Int, to target: CGPoint, targetId: Int) {
+    let before = sessionWindows(pid)
+    let distance = hypot(target.x - point.x, target.y - point.y)
+    let scale = min(1, FILE_DRAG_FIRST_MOVE / max(distance, 1))
+    let first = CGPoint(x: (point.x + (target.x - point.x) * scale).rounded(), y: (point.y + (target.y - point.y) * scale).rounded())
+    post(.leftMouseDown, point)
+    usleep(70_000)
+    fileDrag = (pid, before)
+    post(.leftMouseDragged, first, moved: CGVector(dx: first.x - point.x, dy: first.y - point.y))
+    let shownBy = DispatchTime.now().uptimeNanoseconds + UInt64(FILE_DRAG_SESSION_MS * 1_000_000)
+    while !sessionShown((pid, before)) {
+        obeySignal()
+        if let why = stopped() { halt(why) }
+        if DispatchTime.now().uptimeNanoseconds >= shownBy {
+            // No session: the release is a plain one, on the control.
+            fileDrag = nil
+            fail("The control at \(point.x), \(point.y) started no file drag within \(Int(FILE_DRAG_SESSION_MS)) ms of a drag of \(Int(FILE_DRAG_FIRST_MOVE)) points")
+        }
+        usleep(10_000)
+    }
+    post(.leftMouseDragged, target, moved: CGVector(dx: target.x - first.x, dy: target.y - first.y))
+    for _ in 0..<Int(FILE_DRAG_DWELL_MS / FILE_DRAG_DWELL_EVERY_MS) {
+        waitUntil(DispatchTime.now().uptimeNanoseconds + UInt64(FILE_DRAG_DWELL_EVERY_MS * 1_000_000), onStop: halt)
+        post(.leftMouseDragged, target, moved: .zero)
+    }
+    requireOnTopDuringDrag(targetId, target)
+    // From here the release is the drop.
+    fileDrag = nil
+    complete("file drag", at: target)
+    if !waitFor(FILE_DRAG_GONE_MS, { !sessionShown((pid, before)) }) {
+        // The drop was posted, so the error says done, as for a gesture that had happened.
+        FileHandle.standardError.write(Data("The file drag's session was still on screen \(Int(FILE_DRAG_GONE_MS)) ms after the drop had been posted: the drop had happened\n".utf8))
+        exit(HAPPENED_STATUS)
+    }
+}
+
+// Live's main window: its id and frame.
+func mainLiveWindow() -> (Int, CGRect) {
+    let live = windows().filter(isLive)
+    guard let window = live.max(by: { bounds($0).width * bounds($0).height < bounds($1).width * bounds($1).height })
+    else { fail("Live has no window on screen") }
+    return (number(window), bounds(window))
+}
+
+// The centre of the one clip slot of Live's Session view titled `title`, inside the slots' group
+// as it is in view and in Live's main window, whole points, with Live's main window topmost there
+// (ADR-0025).
+func clipSlotPoint(_ title: String, under editor: (id: Int, title: String)) -> (Int, CGPoint) {
+    let (id, window) = mainLiveWindow()
+    let groups = axWindows(liveElement()).flatMap { within($0, depth: 3) { attribute($0, kAXTitleAttribute) as? String == "Slots" } }
+    guard !groups.isEmpty else { fail("Live's window shows no clip slots: is the Session view shown?") }
+    // Live lists every slot, those scrolled out of view too, with frames outside the slots' group,
+    // some over other parts of its window (live-notes.md).
+    let slots = groups.flatMap { group in children(group).filter { attribute($0, kAXTitleAttribute) as? String == title }.map { (frame(group), frame($0)) } }
+    guard slots.count == 1 else {
+        fail(slots.isEmpty ? "The Session view shows no clip slot titled \"\(title)\": is the slot empty?" : "The Session view shows \(slots.count) clip slots titled \"\(title)\"")
+    }
+    let (shown, slot) = slots[0]
+    guard shown.contains(slot) else { fail("The clip slot \"\(title)\" at \(slot) is scrolled out of the Session view's slots at \(shown)") }
+    let point = CGPoint(x: slot.midX.rounded(), y: slot.midY.rounded())
+    var count: UInt32 = 0
+    guard window.contains(slot), CGGetDisplaysWithPoint(point, 0, nil, &count) == .success, count > 0
+    else { fail("The clip slot \"\(title)\" at \(slot) isn't inside Live's main window on screen") }
+    // Live opens a plug-in's window over the Session view, so say so in plain words.
+    if clickableWindows().first(where: { bounds($0).contains(point) }).map(number) == editor.id {
+        fail("The plug-in window \(editor.title) covers the clip slot \"\(title)\" at \(point.x), \(point.y): move the window, or drop on a slot it leaves clear")
+    }
+    requireOnTop(id, point)
+    return (id, point)
+}
+
 // Within this of a size counts as that size, since Accessibility reports whole points.
 let SIZE_TOLERANCE = 0.5
 
@@ -942,6 +1119,26 @@ case "drag":
     requireUnlocked()
     aim(id, point)
     drag(point, by: delta, hold: hold)
+case "drag-file":
+    let numbers = arguments.dropFirst(2).compactMap { Double($0) }
+    guard arguments.count == 8, numbers.count == 6, let id = Int(arguments[2]), let targetId = Int(arguments[5])
+    else { fail("usage: device-ui drag-file <window> <x> <y> <target> <tx> <ty>") }
+    let (point, target) = (CGPoint(x: numbers[1], y: numbers[2]), CGPoint(x: numbers[4], y: numbers[5]))
+    requireUnlocked()
+    requireOnTop(targetId, target)
+    let pid = ownerPid(id)
+    aim(id, point)
+    dragFile(point, pid: pid, to: target, targetId: targetId)
+case "drag-file-editor":
+    let numbers = arguments.dropFirst(3).prefix(4).compactMap { Double($0) }
+    guard arguments.count == 8, numbers.count == 4
+    else { fail("usage: device-ui drag-file-editor <title> <x> <y> <w> <h> <slot>") }
+    requireUnlocked()
+    let (id, point) = editorPoint(arguments[2], numbers[0], numbers[1], CGSize(width: numbers[2], height: numbers[3]))
+    let (targetId, target) = clipSlotPoint(arguments[7], under: (id, arguments[2]))
+    let pid = ownerPid(id)
+    aim(id, point)
+    dragFile(point, pid: pid, to: target, targetId: targetId)
 case "close-menu":
     guard arguments.count == 4, let id = Int(arguments[2]), let at = Double(arguments[3])
     else { fail("usage: device-ui close-menu <window> <at>") }
@@ -970,5 +1167,5 @@ default:
         + "plugin-window state|open|close <device> | plugin-editor <title> | click-editor <title> <x> <y> <w> <h> [right] | "
         + "drag <window> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | "
         + "click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | drag-editor <title> <x> <y> <w> <h> <dx> <dy> | "
-        + "close-menu <window> <at>")
+        + "close-menu <window> <at> | drag-file <window> <x> <y> <target> <tx> <ty> | drag-file-editor <title> <x> <y> <w> <h> <slot>")
 }

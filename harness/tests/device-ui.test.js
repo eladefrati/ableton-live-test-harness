@@ -466,10 +466,11 @@ test("a press and a drag that Stop caught with only the release left reject with
   await assert.rejects(ui.press("Button"), isHappened);
   await assert.rejects(ui.drag("Button", { up: 40 }), isHappened);
   const editor = fakePluginMachine();
-  editor.clickEditor = editor.dragEditor = async () => { throw happened(); };
-  const window = await openPluginWindow(pluginLive(), PLUGIN, editor);
+  editor.clickEditor = editor.dragEditor = editor.dragFileEditor = async () => { throw happened(); };
+  const window = await openPluginWindow(slotLive(), PLUGIN, editor);
   await assert.rejects(window.press("Button"), isHappened);
   await assert.rejects(window.drag("Button", { up: 10 }), isHappened);
+  await assert.rejects(window.dragFile("Button", { track: 1, scene: 0 }), isHappened);
 });
 
 // The machine's calls that never move the pointer or press its button, so need no permit.
@@ -807,6 +808,7 @@ function fakePluginMachine({ open = false, shown = [EDITOR] } = {}) {
     },
     clickEditor: async (title, x, y, size, ...button) => { calls.push(["click", title, x, y, size, ...button]); },
     dragEditor: async (title, x, y, size, dx, dy) => { calls.push(["drag", title, x, y, size, dx, dy]); },
+    dragFileEditor: async (title, x, y, size, slot) => { calls.push(["drag file", title, x, y, size, slot]); },
     frontmost: async () => "com.example.terminal",
     giveBack: async (id) => { calls.push(["give back", id]); },
     captureRect: async (id, width, rect, file) => { calls.push(["capture", id, width, rect, file]); },
@@ -1015,6 +1017,43 @@ test("a plug-in's window refuses a held drag before the pointer moves", async ()
   await assert.rejects(window.drag("Button", { up: 5 }, { hold: 400, then: { up: 5 } }), /of one move only, not a held one \(ADR-0021\) or one after a click \(ADR-0022\)\. Not dragged/);
   await assert.rejects(window.drag("Button", { up: 5 }, { after: { click: "Button", ms: 150 } }), /or one after a click \(ADR-0022\)\. Not dragged/);
   assert.equal(system.calls.length, before);
+});
+
+// A set whose tracks and scenes have the names given, by index, for a file drag's slot.
+function slotLive({ tracks = ["1-MIDI", "Drop"], scenes = ["", "", "Verse"] } = {}) {
+  const live = pluginLive();
+  const query = live.query;
+  live.query = async (address, index) => {
+    if (address === "/live/track/get/name" && index > 0) return [index, tracks[index]];
+    if (address === "/live/scene/get/name") return [index, scenes[index]];
+    return query(address, index);
+  };
+  return live;
+}
+
+test("a file drag goes to the helper with the point in the editor, its size, and the title Live gives the empty clip slot", async () => {
+  const system = fakePluginMachine();
+  const window = await openPluginWindow(slotLive(), PLUGIN, system);
+  await window.dragFile("Button", { track: 1, scene: 1 });
+  await window.dragFile("Button", { track: 1, scene: 2 });
+  assert.deepEqual(system.calls.filter((call) => call[0] === "drag file"), [
+    ["drag file", "Plugin/1-MIDI", 100, 40, [400, 120], "in track Drop, scene 2"],
+    ["drag file", "Plugin/1-MIDI", 100, 40, [400, 120], "in track Drop, scene 3 Verse"],
+  ]);
+});
+
+test("a file drag refuses a target that isn't { track, scene } as indices, or a track or scene the set lacks, before the pointer moves", async () => {
+  const system = fakePluginMachine();
+  const window = await openPluginWindow(slotLive(), PLUGIN, system);
+  const before = system.calls.length;
+  for (const target of [undefined, null, {}, { track: 1 }, { scene: 0 }, { track: -1, scene: 0 }, { track: 1.5, scene: 0 }, { track: "1", scene: 0 },
+    { track: 1, scene: 0, x: 3 }]) {
+    await assert.rejects(window.dragFile("Button", target), /needs \{ track, scene \}, the indices of the clip slot to drop on\. Not dragged/);
+  }
+  await assert.rejects(window.dragFile("Button", { track: 5, scene: 0 }), /no track 5\. Not dragged/);
+  await assert.rejects(window.dragFile("Button", { track: 1, scene: 7 }), /no scene 7\. Not dragged/);
+  assert.equal(system.calls.filter((call) => call[0] === "drag file").length, 0);
+  assert.equal(system.calls.slice(before).filter((call) => call === "focus").length, 0);
 });
 
 // Two controls at points, each with its Info View title, which the fake reads after a hover
