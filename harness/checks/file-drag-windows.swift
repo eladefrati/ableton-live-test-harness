@@ -3,7 +3,7 @@
 // takes files. The app brings itself to the front, as Live is in front for a drag out of a
 // plug-in's window, since the Escape that cancels a session goes to the front app.
 //
-//   file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>]
+//   file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>] [--drop-refused]
 //
 // Prints {"source", "target", "pid", "front"} once both are on screen: each {"window", "x", "y",
 // "w", "h"}, in points from the screen's top left, the app's process id, and whether the app
@@ -16,6 +16,8 @@
 // harness-computer-use's stop key may, until the session has ended, and prints {"held": true}.
 // With --session-late the source holds its main thread <ms> before it starts the session, as a
 // slow host may, and takes files itself, so a drop on it is reported, with "on": "source".
+// With --drop-refused the target refuses the drop it reports, so the session's window stays on
+// screen while the dragged image slides back to the source.
 //
 // SIGTERM ends it, and so does the end of the process that started it. It lets go of the
 // modifiers it holds first.
@@ -33,13 +35,17 @@ func event(_ type: String, _ more: [String: Any] = [:]) { printJSON(["type": typ
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 2 else {
-    FileHandle.standardError.write(Data("usage: file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>]\n".utf8))
+    FileHandle.standardError.write(Data("usage: file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>] [--drop-refused]\n".utf8))
     exit(1)
 }
 let file = URL(fileURLWithPath: arguments[1])
 let noSession = arguments.contains("--no-session")
 let holdModifiers = arguments.contains("--hold-modifiers")
-let sessionLateMs = arguments.firstIndex(of: "--session-late").flatMap { $0 + 1 < arguments.count ? UInt32(arguments[$0 + 1]) : nil }
+func milliseconds(after option: String) -> UInt32? {
+    arguments.firstIndex(of: option).flatMap { $0 + 1 < arguments.count ? UInt32(arguments[$0 + 1]) : nil }
+}
+let sessionLateMs = milliseconds(after: "--session-late")
+let dropRefused = arguments.contains("--drop-refused")
 
 // Control, Option and Command, by key code, as press-key.swift names them.
 let MODIFIER_CODES: [CGKeyCode] = [59, 58, 55]
@@ -130,7 +136,7 @@ final class Target: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] ?? []
         event("drop", ["path": urls.first?.path ?? ""])
-        return true
+        return !dropRefused
     }
     override func draw(_ rect: NSRect) { NSColor.systemGreen.setFill(); rect.fill() }
 }

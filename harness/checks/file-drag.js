@@ -28,6 +28,9 @@
 //     later, as a slow host may, and takes files itself: the helper waits for the session and
 //     cancels it with Escape, so nothing is dropped where the first move left the pointer, and
 //     exits 3, saying so.
+//   - Stop 150 ms after the drop, on a target that refuses it, so the session's window stays on
+//     screen while the image slides back: the helper ends at once, before the window has gone,
+//     and exits 4, saying the drag had happened. Again with SIGTERM, by which it then dies.
 //
 // It takes the pointer, so it refuses, posting nothing, anywhere but on the click host
 // ("clickHost" in harness/local.json). It brings its windows' app to the front. Exits 1 on
@@ -215,6 +218,29 @@ const CASES = [
       ].filter(Boolean);
     },
   },
+  ...["Stop", "SIGTERM"].map((how) => ({
+    name: `${how} 150 ms after a drop the target refuses, while the session's window stays on screen, ends the helper at once, `
+      + (how === "Stop" ? "exiting 4 saying the drag had happened" : "by SIGTERM"),
+    options: ["--drop-refused"],
+    async failures(binaries, windows) {
+      let helper;
+      windows.on("drop", () => setTimeout(() => (how === "Stop" ? fs.rmSync(TOKEN, { force: true }) : helper.kill("SIGTERM")), 150));
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, ...centre(windows.source), windows.target.window, ...centre(windows.target)], (child) => { helper = child; });
+      await sleep(2 * EVENT_WAIT_MS);
+      const events = windows.events();
+      const drops = of(events, "drop");
+      const gone = of(events, "gone");
+      return [
+        how === "Stop" && result.status !== 4 && `the helper exited ${result.status}, not 4: ${result.stderr}`,
+        how === "Stop" && !/stopped from its pill.*the file drag had happened/.test(result.stderr) && `its error doesn't say the drag had happened: ${result.stderr}`,
+        how === "SIGTERM" && result.status !== "SIGTERM" && `the helper ended ${result.status}, not by SIGTERM: ${result.stderr}`,
+        drops.length !== 1 && `the target got ${drops.length} drops, not 1`,
+        !gone.length ? "the session's window never went"
+          : gone[0].at < result.endedAt && `the helper ended ${Math.round(result.endedAt - gone[0].at)} ms after the session's window had gone, not at once`
+            + ` (the drop was ${drops.length ? Math.round(gone[0].at - drops[0].at) : "?"} ms before the window went)`,
+      ].filter(Boolean);
+    },
+  })),
   {
     name: "SIGTERM once the session has started cancels it with Escape: nothing is dropped, the session ends with no operation, and the helper dies by SIGTERM",
     async failures(binaries, windows) {

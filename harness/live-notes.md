@@ -320,6 +320,8 @@ JUCE says the mouse was dragged (ADR-0025).
   dropped on itself where the pointer was: the session started after the release, which it
   then took as its drop. So a cancelled drag waits for a session as long as the gesture would
   have, 1 s from its first drag event.
+- A drop the target refused kept the session's window on screen about 0.6 s, while the dragged
+  image slid back to the source (between the test app's windows).
 - Live's Accessibility tree names the Session view's slots in a group titled `Slots`: an
   empty slot `in track <track name>, scene <n>`, with ` <scene name>` after `<n>` for a named
   scene, and a slot with a clip `<clip name>, stopped, in track ...`. The track name is the

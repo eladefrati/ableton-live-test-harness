@@ -973,7 +973,9 @@ func ownerPid(_ id: Int) -> Int {
 // `targetId`, posts a drag event there every FILE_DRAG_DWELL_EVERY_MS for FILE_DRAG_DWELL_MS, so
 // the target sees the drag before the drop, checks the window is still topmost there, and
 // releases: the drop. Waits for the session's window to go, since it covers every point and
-// the next press would find it on top. Both ends were checked before (ADR-0025).
+// the next press would find it on top; a Stop or an ending signal during that wait ends the
+// helper at once, as after any gesture that had happened. Both ends were checked before
+// (ADR-0025).
 func dragFile(_ point: CGPoint, pid: Int, to target: CGPoint, targetId: Int) {
     let before = sessionWindows(pid)
     let distance = hypot(target.x - point.x, target.y - point.y)
@@ -1005,7 +1007,15 @@ func dragFile(_ point: CGPoint, pid: Int, to target: CGPoint, targetId: Int) {
     // From here the release is the drop.
     fileDrag = nil
     complete("file drag", at: target)
-    if !waitFor(FILE_DRAG_GONE_MS, { !sessionShown((pid, before)) }) {
+    let gone = waitFor(FILE_DRAG_GONE_MS) {
+        obeySignal()
+        if let why = stopped() {
+            FileHandle.standardError.write(Data("\(why), and the helper released the button at \(target.x), \(target.y): the file drag had happened\n".utf8))
+            exit(HAPPENED_STATUS)
+        }
+        return !sessionShown((pid, before))
+    }
+    if !gone {
         // The drop was posted, so the error says done, as for a gesture that had happened.
         FileHandle.standardError.write(Data("The file drag's session was still on screen \(Int(FILE_DRAG_GONE_MS)) ms after the drop had been posted: the drop had happened\n".utf8))
         exit(HAPPENED_STATUS)

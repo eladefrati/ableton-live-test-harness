@@ -509,7 +509,8 @@ projects whose checks it runs beside it.
   own (`checks/file-drag-windows.swift`), with real mouse events and no Live: the drop, a
   drop point under another window and a source that starts no session refused, and Stop,
   also with Control, Option and Command held, with the pointer over the target, or before a
-  late session has shown, and SIGTERM cancelling the session with nothing dropped. It runs only on the click host. Its cases are listed at the top of the
+  late session has shown, and SIGTERM cancelling the session with nothing dropped, and Stop
+  and SIGTERM after the drop ending the helper at once. It runs only on the click host. Its cases are listed at the top of the
   file.
 - `checks/editor-guards.js`: checks what the helper's `click-editor`, its right-click
   (`right`) included, `drag-editor`, and `drag-file-editor` refuse. `pointer-guards.js` can't run them, since
