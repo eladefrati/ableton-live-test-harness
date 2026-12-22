@@ -900,9 +900,9 @@ let FILE_DRAG_GONE_MS = 2000.0
 let FILE_DRAG_UNLISTED_MS = 150.0
 let DRAGGING_LAYER = Int(CGWindowLevelForKey(.draggingWindow))
 
-// While a file drag's session may be running, from its first drag event until its release:
-// the control's app, the session windows it had before the press, and the time by which its
-// session must show, in uptime nanoseconds.
+// While a file drag's session may be running, from its press until its release: the control's
+// app, the session windows it had before the press, and the time by which its session must
+// show, in uptime nanoseconds.
 var fileDrag: (pid: Int, before: Set<Int>, shownBy: UInt64)? = nil
 // What cancelling the session did, for the error to say: nil if nothing was cancelled.
 var fileDragCancelled: Bool? = nil
@@ -960,9 +960,8 @@ func sessionGone(_ drag: (pid: Int, before: Set<Int>), within ms: Double, each: 
 // Cancels a file drag's session before its button comes up anywhere but at the drop: Escape,
 // with no modifier flags, which ends the session with no drop also while Control, Option and
 // Command are held, then a wait for the session's window to go. A session not yet shown is
-// waited for until the time the gesture would have waited for it, since a session that starts
-// after the button comes up drops the file where the pointer was. Records what it did for the
-// error.
+// waited for until the time it has to show by, since a session that starts after the button
+// comes up drops the file where the pointer was. Records what it did for the error.
 func cancelFileDrag() {
     guard let drag = fileDrag else { return }
     fileDrag = nil
@@ -1008,10 +1007,12 @@ func dragFile(_ point: CGPoint, pid: Int, to target: CGPoint, targetId: Int) {
     let scale = min(1, FILE_DRAG_FIRST_MOVE / max(distance, 1))
     let first = CGPoint(x: (point.x + (target.x - point.x) * scale).rounded(), y: (point.y + (target.y - point.y) * scale).rounded())
     post(.leftMouseDown, point)
+    // The cancel is armed from the press, since a control may start its session on mouse-down,
+    // before any drag event. Such a session has as long to show from the press as one has from
+    // the first drag event.
+    fileDrag = (pid, before, DispatchTime.now().uptimeNanoseconds + UInt64(FILE_DRAG_SESSION_MS * 1_000_000))
     usleep(70_000)
     post(.leftMouseDragged, first, moved: CGVector(dx: first.x - point.x, dy: first.y - point.y))
-    // Set once the first drag event is posted: a Stop that keeps it from being posted leaves no
-    // session to wait for.
     let shownBy = DispatchTime.now().uptimeNanoseconds + UInt64(FILE_DRAG_SESSION_MS * 1_000_000)
     fileDrag = (pid, before, shownBy)
     while !sessionShown((pid, before)) {

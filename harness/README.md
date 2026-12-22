@@ -517,8 +517,9 @@ projects whose checks it runs beside it.
 - `checks/file-drag.js`: checks the helper's file drag (ADR-0025) between two windows of its
   own (`checks/file-drag-windows.swift`), with real mouse events and no Live: the drop, a
   drop point under another window and a source that starts no session refused, and Stop,
-  also with Control, Option and Command held, with the pointer over the target, or before a
-  late session has shown, and SIGTERM cancelling the session with nothing dropped, and Stop
+  also with Control, Option and Command held, with the pointer over the target, before a
+  late session has shown, or at the press of a source that starts its session on mouse-down,
+  and SIGTERM cancelling the session with nothing dropped, and Stop
   and SIGTERM after the drop ending the helper at once. It runs only on the click host. Its cases are listed at the top of the
   file.
 - `checks/editor-guards.js`: checks what the helper's `click-editor`, its right-click

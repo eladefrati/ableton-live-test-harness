@@ -330,6 +330,14 @@ JUCE says the mouse was dragged (ADR-0025).
   dropped on itself where the pointer was: the session started after the release, which it
   then took as its drop. So a cancelled drag waits for a session as long as the gesture would
   have, 1 s from its first drag event.
+- A source that started its session at its mouse-down, before any drag event, showed the
+  session's window 67 to 108 ms later, the pointer still. The helper posts its first drag event
+  70 ms after its press. Stop or SIGTERM in those 70 ms brought the button up on that session
+  with no Escape, and the file was dropped on the source, where the pointer was (6 runs of 6,
+  between the test app's windows). So the cancel is armed from the press: the helper waits
+  for a session until 1 s after the press, as it does from its first drag event, and cancels
+  one with Escape. A control that starts no session at its mouse-down, stopped in those 70 ms,
+  gets its button back once that 1 s is up, with no drag event and no Escape.
 - A drop the target refused kept the session's window on screen about 0.6 s, while the dragged
   image slid back to the source (between the test app's windows).
 - As a session starts to slide its image back, the window server lists no such window for a

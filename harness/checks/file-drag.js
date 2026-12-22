@@ -28,6 +28,13 @@
 //     later, as a slow host may, and takes files itself: the helper waits for the session and
 //     cancels it with Escape, so nothing is dropped where the first move left the pointer, and
 //     exits 3, saying so.
+//   - Stop at the press of a source that starts its session on mouse-down and takes files
+//     itself, so before the helper's first drag event: the helper cancels the session with
+//     Escape, nothing is dropped on the source, where the pointer is, and the helper exits 3,
+//     saying so. Again with SIGTERM, by which it then dies.
+//   - Stop at the press of a source that starts its session at its first drag event: no drag
+//     event is posted, no session starts, and the button comes up within 1.5 s, the helper
+//     having waited for a session; it exits 3, saying that it released the button.
 //   - Stop 150 ms after the drop, on a target that refuses it, so the session's window stays on
 //     screen while the image slides back: the helper ends at once, before the window has gone,
 //     and exits 4, saying the drag had happened. Again with SIGTERM, by which it then dies.
@@ -52,6 +59,12 @@ const HARNESS = path.join(__dirname, "..");
 const EVENT_WAIT_MS = 500;
 // How long the windows have to show.
 const SHOW_WAIT_MS = 10000;
+// How long after its press the helper posts its first drag event (device-ui.swift).
+const FIRST_DRAG_MS = 70;
+// How long the button may stay down when the run is stopped at the press of a source that
+// starts no session there: the 1 s the helper waits for a session (device-ui.swift), and the
+// time its events take to reach the source.
+const NO_SESSION_UP_MS = 1500;
 
 // The click token every helper here is given, and the file dragged, in a folder of their own.
 const FOLDER = fs.mkdtempSync(path.join(os.tmpdir(), "file-drag-"));
@@ -223,6 +236,49 @@ const CASES = [
         result.status !== 3 && `the helper exited ${result.status}, not 3: ${result.stderr}`,
         !/stopped from its pill.*cancelling the file drag with Escape: nothing was dropped/.test(result.stderr) && `its error doesn't say Stop cancelled the drag: ${result.stderr}`,
         ...cancelled(windows.events(), result.endedAt),
+      ].filter(Boolean);
+    },
+  },
+  // The helper posts its first drag event FIRST_DRAG_MS after the press, and the source stops
+  // the run or signals the helper at its mouse-down, saying how long after the press was posted.
+  // A case where that took as long as the helper's wait hasn't shown that either came before
+  // the first drag event. The source gets no drag event to tell by: once its session has
+  // ended, cancelled, the system sends it one of its own.
+  ...[["Stop", ["--stop-at-down", TOKEN]], ["SIGTERM", ["--signal-at-down"]]].map(([how, option]) => ({
+    name: `${how} at the press of a source that starts its session on mouse-down, before the helper's first drag event, cancels it with Escape: `
+      + `nothing is dropped on the source, where the pointer is, and the helper ${how === "Stop" ? "exits 3 saying so" : "dies by SIGTERM"}`,
+    options: ["--session-at-down", ...option],
+    async failures(binaries, windows) {
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, ...centre(windows.source), windows.target.window, ...centre(windows.target)]);
+      await sleep(EVENT_WAIT_MS);
+      const events = windows.events();
+      const came = of(events, how === "Stop" ? "stopped" : "signalled")[0];
+      return [
+        how === "Stop" && result.status !== 3 && `the helper exited ${result.status}, not 3: ${result.stderr}`,
+        how === "Stop" && !/stopped from its pill.*cancelling the file drag with Escape: nothing was dropped/.test(result.stderr) && `its error doesn't say Stop cancelled the drag: ${result.stderr}`,
+        how === "SIGTERM" && result.status !== "SIGTERM" && `the helper ended ${result.status}, not by SIGTERM: ${result.stderr}`,
+        how === "SIGTERM" && !/cancelling the file drag with Escape: nothing was dropped/.test(result.stderr) && `its error doesn't say the drag was cancelled: ${result.stderr}`,
+        !(came?.after < FIRST_DRAG_MS)
+          && `not shown that ${how} came before the first drag event: it came ${came ? Math.round(came.after) : "?"} ms after the press was posted, not under ${FIRST_DRAG_MS}`,
+        ...cancelled(events, result.endedAt),
+      ].filter(Boolean);
+    },
+  })),
+  {
+    name: "Stop at the press of a source that starts its session at its first drag event: no drag event is posted, no session starts, "
+      + `the button comes up within ${NO_SESSION_UP_MS} ms, and the helper exits 3 saying that it released the button`,
+    options: ["--stop-at-down", TOKEN],
+    async failures(binaries, windows) {
+      const result = await runHelper(binaries.helper, ["drag-file", windows.source.window, ...centre(windows.source), windows.target.window, ...centre(windows.target)]);
+      await sleep(EVENT_WAIT_MS);
+      const events = windows.events();
+      const types = events.map((e) => e.type);
+      const down = types.join() === "down,stopped,up" ? events[2].at - events[0].at : undefined;
+      return [
+        result.status !== 3 && `the helper exited ${result.status}, not 3: ${result.stderr}`,
+        !/stopped from its pill.*the helper released the button at [\d.]+, [\d.]+$/.test(result.stderr) && `its error doesn't say Stop released the button, and no more: ${result.stderr}`,
+        types.join() !== "down,stopped,up" && `the source got ${types.join(", ")}, not down, stopped, up`,
+        down > NO_SESSION_UP_MS && `the button was down ${Math.round(down)} ms, over ${NO_SESSION_UP_MS}`,
       ].filter(Boolean);
     },
   },

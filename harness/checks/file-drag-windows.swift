@@ -4,13 +4,14 @@
 // plug-in's window, since the Escape that cancels a session goes to the front app.
 //
 //   file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>] [--drop-refused]
+//                     [--session-at-down] [--stop-at-down <file>] [--signal-at-down]
 //
 // Prints {"source", "target", "pid", "front"} once both are on screen: each {"window", "x", "y",
 // "w", "h"}, in points from the screen's top left, the app's process id, and whether the app
 // came to the front within FRONT_WAIT_SECONDS. Then one line per event:
-// {"type": "down" | "drag" | "up" | "session" | "shown" | "entered" | "drop" | "ended" | "gone",
-// "at"}, when it came, in ms, with the path dropped for "drop" and the session's operation for
-// "ended" (0 when it was cancelled). "shown" and "gone" are when the session's window, the app's
+// {"type": "down" | "drag" | "up" | "session" | "shown" | "entered" | "drop" | "ended" | "gone" |
+// "stopped" | "signalled", "at"}, when it came, in ms, with the path dropped for "drop" and the
+// session's operation for "ended" (0 when it was cancelled). "shown" and "gone" are when the session's window, the app's
 // window at the dragging layer, came on screen and went, each time it did: the window server
 // leaves the window out for a moment as the session starts to slide its image back, so a "gone"
 // can be followed by a "shown". With --no-session the source starts no session. With --hold-modifiers it holds
@@ -20,6 +21,12 @@
 // slow host may, and takes files itself, so a drop on it is reported, with "on": "source".
 // With --drop-refused the target refuses the drop it reports, so the session's window stays on
 // screen while the dragged image slides back to the source.
+// With --session-at-down the source starts the session at its mouse-down, before any drag event,
+// and takes files itself. At its mouse-down, after it has started a session there, with
+// --stop-at-down the source removes <file>, as Stop on harness-computer-use's pill removes a
+// run's click token, and with --signal-at-down it sends SIGTERM to the process that posted the
+// mouse-down. It prints "stopped" or "signalled" then, with "after": how long after the
+// mouse-down was posted that was, in ms.
 //
 // SIGTERM ends it, and so does the end of the process that started it. It lets go of the
 // modifiers it holds first.
@@ -37,7 +44,7 @@ func event(_ type: String, _ more: [String: Any] = [:]) { printJSON(["type": typ
 
 let arguments = CommandLine.arguments
 guard arguments.count >= 2 else {
-    FileHandle.standardError.write(Data("usage: file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>] [--drop-refused]\n".utf8))
+    FileHandle.standardError.write(Data("usage: file-drag-windows <file> [--no-session] [--hold-modifiers] [--session-late <ms>] [--drop-refused] [--session-at-down] [--stop-at-down <file>] [--signal-at-down]\n".utf8))
     exit(1)
 }
 let file = URL(fileURLWithPath: arguments[1])
@@ -48,6 +55,9 @@ func milliseconds(after option: String) -> UInt32? {
 }
 let sessionLateMs = milliseconds(after: "--session-late")
 let dropRefused = arguments.contains("--drop-refused")
+let sessionAtDown = arguments.contains("--session-at-down")
+let stopAtDown = arguments.firstIndex(of: "--stop-at-down").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+let signalAtDown = arguments.contains("--signal-at-down")
 
 // Control, Option and Command, by key code, as press-key.swift names them.
 let MODIFIER_CODES: [CGKeyCode] = [59, 58, 55]
@@ -90,7 +100,7 @@ final class Source: NSView, NSDraggingSource {
     var started = false
     override init(frame: NSRect) {
         super.init(frame: frame)
-        if sessionLateMs != nil { registerForDraggedTypes([.fileURL]) }
+        if sessionLateMs != nil || sessionAtDown { registerForDraggedTypes([.fileURL]) }
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
@@ -100,11 +110,25 @@ final class Source: NSView, NSDraggingSource {
         return true
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with e: NSEvent) { started = false; event("down") }
+    override func mouseDown(with e: NSEvent) {
+        started = false
+        event("down")
+        if sessionAtDown { startSession(with: e) }
+        // An event's timestamp is on the system's uptime clock, from when it was posted.
+        let after = (ProcessInfo.processInfo.systemUptime - e.timestamp) * 1000
+        if let stopAtDown, unlink(stopAtDown) == 0 { event("stopped", ["after": after]) }
+        // Never to process 0, which the events of a real mouse carry: this program's own group.
+        if signalAtDown, let poster = e.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID), poster > 0, kill(pid_t(poster), SIGTERM) == 0 {
+            event("signalled", ["after": after])
+        }
+    }
     override func mouseUp(with e: NSEvent) { event("up") }
     override func mouseDragged(with e: NSEvent) {
         event("drag")
         guard !noSession, !started, let current = window?.currentEvent else { return }
+        startSession(with: current)
+    }
+    func startSession(with current: NSEvent) {
         started = true
         if let sessionLateMs { usleep(sessionLateMs * 1000) }
         let item = NSDraggingItem(pasteboardWriter: file as NSURL)

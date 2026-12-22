@@ -67,10 +67,12 @@ Measured on an Intel Mac, macOS 26.7.3, Live 13.0b30 (`harness/live-notes.md`):
    (ADR-0012).
 4. **No bound on the distance.** The end is the slot, checked as in decision 2, not a
    distance. The gesture lasts at most about 3.5 s by the waits above.
-5. **Once the session may have started, every way out cancels it.** From the first drag event
-   on, a Stop, an ending signal or a failure before the release posts Escape, with no modifier
+5. **Once the session may have started, every way out cancels it.** From the press on, since
+   a control may start its session on mouse-down, a Stop, an ending signal or a failure before
+   the release posts Escape, with no modifier
    flags, waits up to 2 s for the session's window to go, and then brings the button up. A
-   session not yet shown is waited for until decision 3's 1 s is up, since one that starts
+   session not yet shown is waited for until 1 s after the press, or until decision 3's 1 s
+   is up once the first drag event is posted, since one that starts
    after the button comes up drops the file where the pointer was; with none by then, the
    button comes up as in decision 3. A
    release where the pointer is would drop the file there, and the editor itself may take
@@ -92,7 +94,8 @@ Measured on an Intel Mac, macOS 26.7.3, Live 13.0b30 (`harness/live-notes.md`):
 - Only a control that starts the session from its own mouse-drag handler, on a drag of a few
   points, is served. A source that starts it only once the pointer has left its window (an
   in-app drag that turns into a file drag) would start none within the wait and be refused;
-  that was not tried.
+  that was not tried. A source that starts it on mouse-down is cancelled as decision 5 says;
+  its drop was not tried.
 - Live opens a plug-in's window over the Session view, so a wide editor covers the first
   tracks' slots, and a check drops on a slot the window leaves clear, or moves the window
   first (ADR-0026).
