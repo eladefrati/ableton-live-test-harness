@@ -134,6 +134,11 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
     func awaitFinish() {
         stopping = true
         DispatchQueue.main.asyncAfter(deadline: .now() + FINISH_SECONDS) {
+            // A stop still held, with the stream not ended by itself meanwhile.
+            if self.stopWaits, self.early == nil {
+                fail("The recording couldn't be stopped within \(Int(FINISH_SECONDS)) s: "
+                    + (self.capturing ? "no picture came. The display may be asleep" : "the stream never said that it captures"))
+            }
             fail("The recording didn't finish its file within \(Int(FINISH_SECONDS)) s of stopping")
         }
     }

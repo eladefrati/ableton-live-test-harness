@@ -549,7 +549,10 @@ JUCE says the mouse was dragged (ADR-0025).
   after that callback, a window's just before it, and a recording stopped with no picture
   fails with "Failed due to failure to process first sample buffer". So `video.swift` holds a
   stop until the stream captures and its first picture has come, and the video of one stopped
-  at once is about 0.1 s long (macOS 26, Intel Mac).
+  at once is about 0.1 s long (macOS 26, Intel Mac). When one of the two never comes, the
+  recorder ends 10 s after the stop with status 1 and says which: "no picture came. The
+  display may be asleep", or "the stream never said that it captures" (seen with a copy of the
+  helper that ignores one of them).
 - `recordVideo` and `cli.js video --seconds` refuse a length that isn't a finite number of
   seconds above 0, and so does `video.swift`. The helper took `Infinity`, and only a stop
   would have ended that recording.

@@ -571,6 +571,9 @@ projects whose checks it runs beside it.
   - A video around a command that runs 3 s and exits 3. The status must come back.
   - Videos of the window and of the display stopped as soon as they record, and one around a
     command that ends at once. Each must stop then, with its file finished.
+  - Recordings by two copies of the helper, one that ignores the stream saying that it
+    captures and one that ignores its first picture. A stop waits for both, so each must fail
+    within 15 s, saying which never came.
   - A video around a command given Ctrl-C after 2 s, as a terminal gives it, to the run's
     whole process group. The command takes 1 s to clean up and exits 5. It must get one
     SIGINT, the status must come back, and the video must hold the clean-up. A
@@ -596,7 +599,7 @@ projects whose checks it runs beside it.
   save to the captures folder, moved out of its unfinished folder, and say where. The check
   deletes what they saved. The frames are for looking at. With `--out` the videos and frames
   are kept in that folder, and otherwise deleted. The check leaves the transport stopped,
-  and takes about 90 s.
+  and takes about 2 minutes.
 - `checks/midi-map.js`: checks `midi.js` (ADR-0018) and the map modes on Auto Filter. It
   opens the `Harness` port, maps Frequency to a CC in MIDI Map Mode (a press through
   `device-ui.js` and a CC), and checks that CCs then move Frequency to its ends and between.

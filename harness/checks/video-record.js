@@ -3,11 +3,12 @@
 
 // Checks video.js and its helper in Live (ADR-0016). With Live playing, so its window
 // changes, it records Live's main window and, with Live in front, the main display for a
-// length of time, a video around a command, three stopped as soon as they record, one around a
-// command given Ctrl-C, one that cli.js video stops on SIGTERM, one whose run's stderr closes, as
-// an ssh session's does, one of a window that closes (a panel of its own, pointer-target.swift),
+// length of time, a video around a command, three stopped as soon as they record, two whose
+// stop is held for something that never comes, which must fail saying what, one around a command
+// given Ctrl-C, one that cli.js video stops on SIGTERM, one whose run's stderr closes, as an ssh
+// session's does, one of a window that closes (a panel of its own, pointer-target.swift),
 // one of such a window with the reason held up, and one whose run is killed, and saves frames of
-// each; and the captures cli.js makes given no file, which it deletes. Every video must be
+// each; and the captures cli.js makes given no file, which it deletes. Every other video must be
 // playable, as long as asked within a tolerance, and have a frame at each time checked, and the
 // frames of one that moved, each second and 0.25 s before its end, must each differ from the one
 // before; the frames are left to look at with --out. Leaves the transport stopped.
@@ -15,7 +16,7 @@
 //   node harness/checks/video-record.js [--out <folder>]
 //
 // Without --out the videos and frames go to a temp folder, deleted at the end. Takes about
-// 90 s.
+// 2 minutes.
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -146,19 +147,39 @@ async function recordClosingWindow(folder, name, helper) {
   }
 }
 
-// The helper with the reason a stream ended by itself held up for `ms`, so that the file is
-// finished before the reason comes.
-async function helperWithLateReason(folder, ms) {
-  const callback = "didStopWithError error: Error) {";
-  const parts = fs.readFileSync(HELPER, "utf8").split(callback);
-  if (parts.length !== 2) throw new Error(`video.swift has no single "${callback}" to hold up`);
-  const source = path.join(folder, "video-late-reason.swift");
-  fs.writeFileSync(source, parts.join(`${callback}\n        usleep(${ms * 1000})`));
+// A copy of the helper, `name`, with `from`, which its source has once, replaced by `to`.
+async function changedHelper(folder, name, from, to) {
+  const parts = fs.readFileSync(HELPER, "utf8").split(from);
+  if (parts.length !== 2) throw new Error(`video.swift has no single "${from}" to change`);
+  const source = path.join(folder, `${name}.swift`);
+  fs.writeFileSync(source, parts.join(to));
   try {
     return await tools.helperBinary(source);
   } finally {
     fs.rmSync(source);
   }
+}
+
+// The helper with the reason a stream ended by itself held up for `ms`, so that the file is
+// finished before the reason comes.
+function helperWithLateReason(folder, ms) {
+  const callback = "didStopWithError error: Error) {";
+  return changedHelper(folder, "video-late-reason", callback, `${callback}\n        usleep(${ms * 1000})`);
+}
+
+// Records Live's main window for 1 s with a copy of the helper, `name`, that ignores `signal`,
+// one of the two a stop waits for. It must end about 10 s after the stop, saying `reason`.
+async function recordIgnoring(folder, name, signal, reason) {
+  const helper = await changedHelper(folder, name, signal, "");
+  const { id } = await liveMainWindow();
+  const started = Date.now();
+  const error = await tools.run(helper, ["record", path.join(folder, `${name}.mov`), "window", String(id), "1"])
+    .then(() => null, (e) => e);
+  const seconds = (Date.now() - started) / 1000;
+  if (!error) throw new Error("The helper ended with status 0");
+  if (error.cause.code !== 1 || !error.stderr.includes(reason)) throw new Error(`The helper ended with status ${error.cause.code} and said: ${error.stderr.trim()}`);
+  if (seconds > 15) throw new Error(`The helper took ${seconds.toFixed(1)} s to end`);
+  return `ended after ${seconds.toFixed(1)} s: ${error.stderr.trim()}`;
 }
 
 const CASES = [
@@ -225,6 +246,14 @@ const CASES = [
       return `${result.seconds.toFixed(2)} s; ${await frames(file, [0])}`;
     },
   })),
+  {
+    name: "a stop held for a stream that never says it captures",
+    run: (folder) => recordIgnoring(folder, "video-never-captures", "self.capturing = true", "the stream never said that it captures"),
+  },
+  {
+    name: "a stop held for a first picture that never comes",
+    run: (folder) => recordIgnoring(folder, "video-no-picture", "self.pictured = true", "no picture came"),
+  },
   {
     name: "Ctrl-C 2 s into a recording around a command that takes 1 s to clean up and exits 5",
     async run(folder) {
