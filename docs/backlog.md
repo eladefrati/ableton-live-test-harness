@@ -24,3 +24,8 @@ dropped.
 - **Where a drag on a plug-in's editor spends its time.** A drag through the harness on a
   plug-in's editor took about 2 s (Live 13.0b30, macOS 26, Intel Mac), and which step takes it
   isn't known. Time the steps, then record the cause in `harness/live-notes.md` or shorten it.
+- **A copy by `harness/remote.sh` that outlives its lock.** The lock is held by an `ssh` session of
+  its own. If only that session ends while the run is still copying, another run can start, and the
+  first one's copy can replace files under it. The first run's command doesn't start then, as it
+  checks that its run still holds the lock. Found by reading, not reproduced. Have each copy hold
+  the lock itself on the remote, or stop the run once that session has ended.
