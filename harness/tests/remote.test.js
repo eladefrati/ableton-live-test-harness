@@ -260,6 +260,24 @@ test("remote.sh runs a repo again whose copy on the remote holds a worktree, and
   }
 });
 
+test("remote.sh runs a repo again whose .git is a link, and beside a clone whose .git is one", (t) => {
+  const mac = macs(t);
+  // Relative, so that the copy's link has no target, as the stand-in remote shares this disk.
+  const link = (...folder) => {
+    fs.mkdirSync(mac.at("here", "elsewhere", folder.at(-1)), { recursive: true });
+    fs.mkdirSync(mac.at("here", "dev", ...folder), { recursive: true });
+    fs.symlinkSync(path.join("..", "..", "elsewhere", folder.at(-1)), mac.at("here", "dev", ...folder, ".git"));
+  };
+  link("project");
+  fs.rmdirSync(mac.at("here", "dev", "ableton-live-test-harness", ".git"));
+  link("ableton-live-test-harness");
+  mac.repo("other");
+  for (const repo of ["project", "project", "other", "ableton-live-test-harness"]) {
+    const ran = run(mac, repo, "true");
+    assert.equal(ran.status, 0, `${repo}: ${ran.stderr}`);
+  }
+});
+
 test("remote.sh refuses a folder inside a repo, or a tests folder, and leaves the logs waiting on the remote", (t) => {
   const mac = macs(t);
   mac.repo("project");

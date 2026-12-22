@@ -57,7 +57,8 @@ if [[ -z $host ]]; then
   exit 2
 fi
 
-is_repo() { [[ -e $1/.git || ( -e $1/HEAD && -d $1/objects && -d $1/refs ) ]] }
+# A .git that is a link counts though its target is missing, as a copy's is on the remote.
+is_repo() { [[ -e $1/.git || -L $1/.git || ( -e $1/HEAD && -d $1/objects && -d $1/refs ) ]] }
 
 # Prints why a sync must not start from, or --delete in, folder $1, if it must not. $2 is the
 # repos' folder, and $3 is 1 when the folder is in git on this Mac. Links are followed. It runs on
