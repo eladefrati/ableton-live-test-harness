@@ -12,7 +12,8 @@
 //   node harness/cli.js max-log [since]   Max console messages from Live's Log.txt since a
 //                                         time (ms, or a date such as 2026-10-31T11:18), or
 //                                         since Live started; needs no OSC, so it runs
-//                                         beside a check
+//                                         beside a check, except through remote.sh, which
+//                                         starts no second run beside one
 //   node harness/cli.js windows           Live's windows on screen, front to back, with their
 //                                         layer; a dialog, a panel or a plug-in's window (layer
 //                                         3, shown only with Live in front) is one of them;
