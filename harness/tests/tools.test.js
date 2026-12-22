@@ -100,6 +100,34 @@ test("a new build of a helper deletes that helper's other builds no process has 
   assert.equal(await run(second), "second\n");
 });
 
+// Runs `body` with a cache folder and a function that writes a Swift source beside it, and
+// resolves with what was said on stderr meanwhile.
+async function withSource(t, body) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tools-test-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const source = path.join(folder, "one.swift");
+  const error = console.error;
+  const said = [];
+  console.error = (message) => said.push(message);
+  try {
+    await body((text) => { fs.writeFileSync(source, text); return source; }, path.join(folder, "cache"));
+  } finally {
+    console.error = error;
+  }
+  return said;
+}
+
+test("a helper that builds with a compiler warning is built, and the warning shown once, at the build",
+  { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
+  const said = await withSource(t, async (write, cache) => {
+    const source = write('func one() { var x = 1; print(x) }\none()\n');
+    assert.equal(await run(await helperBinary(source, cache)), "1\n");
+    await helperBinary(source, cache);
+  });
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^warn swiftc on one\.swift: .*one\.swift:\d+:\d+: warning: /);
+});
+
 test("a build that another process deletes as this process first finds it is built again",
   { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tools-test-"));

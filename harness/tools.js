@@ -14,13 +14,17 @@ const { execFile } = require("node:child_process");
 // starts, for a caller that may have to signal it. A failure rejects with its stderr, or else
 // the reason it couldn't run, after the command line; the error's `stderr` is the command's
 // alone, and its `cause` is execFile's own, whose `code` is the exit status and whose `signal`
-// is the signal that ended the command, if one did.
-function run(cmd, args = [], { env, started } = {}) {
+// is the signal that ended the command, if one did. `warned`, if given, is called with what a
+// command that succeeded wrote on stderr, if anything, which is dropped otherwise.
+function run(cmd, args = [], { env, started, warned } = {}) {
   const words = args.map(String);
   return new Promise((resolve, reject) => {
     const child = execFile(cmd, words, { maxBuffer: 16 * 1024 * 1024, env }, (error, stdout, stderr) => {
       if (error) reject(Object.assign(new Error(`${[cmd, ...words].join(" ")} failed: ${(stderr || error.message).trim()}`, { cause: error }), { stderr }));
-      else resolve(stdout);
+      else {
+        if (warned && stderr.trim()) warned(stderr.trim());
+        resolve(stdout);
+      }
     });
     if (started) started(child);
   });
@@ -44,7 +48,8 @@ const marked = new Set();
 // version of the source hasn't been. It is built under a name of its own and renamed into
 // place, so a run never finds half a binary. After a build, the call deletes the same
 // helper's other builds in `cache` that no process has used for UNUSED_DAYS. Marking and
-// deleting are best effort. Neither fails the call.
+// deleting are best effort. Neither fails the call. What the compiler warned of in a build
+// that succeeded is said on stderr.
 async function helperBinary(source, cache = HELPER_CACHE) {
   const hash = crypto.createHash("sha256").update(fs.readFileSync(source)).digest("hex").slice(0, 16);
   const name = path.basename(source, ".swift");
@@ -57,7 +62,9 @@ async function helperBinary(source, cache = HELPER_CACHE) {
   fs.mkdirSync(cache, { recursive: true });
   const partial = `${binary}.${process.pid}.${Date.now()}`;
   try {
-    await run("swiftc", ["-O", source, "-o", partial]);
+    await run("swiftc", ["-O", source, "-o", partial], {
+      warned: (text) => console.error(`warn swiftc on ${path.basename(source)}: ${text}`),
+    });
     fs.renameSync(partial, binary);
   } finally {
     fs.rmSync(partial, { force: true });
