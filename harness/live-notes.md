@@ -275,6 +275,15 @@ text.
   non-activating panel that takes a click on its Stop without taking the front. Unlike the
   glow, the click guard doesn't skip it. A point under the pill is refused, with an error
   that names the pill.
+- With the Dock set to hide, the Dock shows while the pointer rests on its edge of the
+  screen, and its window, the size of the screen at layer 20, is then on screen above every
+  app's windows. The click guard refuses every press then, naming `Dock <id>` as the window
+  at the point. It checks before it moves the pointer, so the pointer stays on that edge and
+  each later press is refused too, until something moves the pointer away. With the pointer
+  left at the left edge by an earlier run, every case of `checks/pointer-guards.js`,
+  `checks/editor-guards.js` and `checks/file-drag.js` that presses failed that way. Once
+  the pointer was moved off the edge, the Dock's window was no longer listed and the checks
+  passed (macOS 26.7.3, the Dock on the left).
 
 ### Context menus in a plug-in's window
 
