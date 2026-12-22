@@ -169,7 +169,11 @@ were measured on an Intel Mac, unless an entry says otherwise.
   a notification's cover included, refuses the drag at once, saying that the click had
   happened. The helper posts the click's release with no wait after it, so that the wait
   before the press stays whole. A helper that Stop, an ending signal or that refusal ends
-  before the drag's button-up waits 100 ms first, as after any button-up.
+  before the drag's press ends no sooner than 100 ms after that release, as after any
+  button-up. Once the drag's button is down, it ends 100 ms after the button-up that ends the
+  drag, with no second wait for the click's release: ended by SIGTERM during the drag's hold,
+  it died 91 to 105 ms after that button-up reached a window of the check's own, in 23 runs
+  (macOS 26.7.3, Intel).
 - A timed double-click (ADR-0023) runs in Live's window after the Info View's check. On Auto
   Filter's Frequency, timed double-clicks at 120 ms 1.5 points right, 300 ms, 1500 ms with
   click count 1, and 40 ms 2 points up changed none of its parameters, and the helper

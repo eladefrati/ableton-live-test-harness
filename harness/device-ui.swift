@@ -180,6 +180,9 @@ var signalled: sig_atomic_t = 0
 var clickedAt: CGPoint? = nil
 // Where a timed double-click's first click was, once it had happened (ADR-0023), likewise.
 var firstClickAt: CGPoint? = nil
+// When either of those clicks was released, with no wait after the release, on the system's
+// uptime clock in ns (clickDrag, timedDouble).
+var bareReleaseAt: UInt64? = nil
 
 func fail(_ message: String) -> Never {
     release()
@@ -755,6 +758,7 @@ func clickDrag(_ id: Int, click: CGPoint, gapMs: Double, _ point: CGPoint, by de
     held = nil
     let released = DispatchTime.now().uptimeNanoseconds
     clickedAt = click
+    bareReleaseAt = released
     post(.mouseMoved, point, onStop: stoppedAfterClick)
     requireOnTopNow(id, point)
     waitUntil(released + UInt64(gapMs * 1_000_000), onStop: stoppedAfterClick)
@@ -799,11 +803,19 @@ func requireDouble(_ ms: Double, _ offset: CGVector, _ clicks: Double) {
 }
 
 // A timed double-click and a click-drag post their first release with no wait after it
-// (timedDouble, clickDrag). A helper that ends soon after that release, with no button-up of
-// its own to wait after, waits here first, since a mouse event posted as the last thing a
-// program does is lost (live-notes.md).
+// (timedDouble, clickDrag). A helper that ends within a button-up's wait of that release
+// waits out the rest of it here first, since a mouse event posted as the last thing a
+// program does is lost (live-notes.md). After a later button-up, whose own wait ends past
+// this one, nothing is left to wait.
 func afterFirstRelease() {
-    if firstClickAt != nil || clickedAt != nil { usleep(100_000) }
+    guard let released = bareReleaseAt else { return }
+    let deadline = released + 100_000_000
+    // A signal held back cuts a sleep short, so the wait is to a deadline.
+    while true {
+        let now = DispatchTime.now().uptimeNanoseconds
+        if now >= deadline { return }
+        usleep(UInt32((deadline - now) / 1000))
+    }
 }
 
 // Ends a timed double-click that Stop caught after its first click, before its second press:
@@ -836,6 +848,7 @@ func timedDouble(_ id: Int, _ point: CGPoint, second: CGPoint, gapMs: Double, cl
     held = nil
     let released = DispatchTime.now().uptimeNanoseconds
     firstClickAt = point
+    bareReleaseAt = released
     if second != point { post(.mouseMoved, second, onStop: stoppedAfterFirstClick) }
     requireOnTopNow(id, second)
     waitUntil(released + UInt64(gapMs * 1_000_000), onStop: stoppedAfterFirstClick)

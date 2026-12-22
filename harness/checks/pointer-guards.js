@@ -39,7 +39,9 @@
 //     exits 4 either way, saying what had happened. Stop at the pointer move after the click
 //     posts nothing more either, and the helper, which posted the click's release with no wait
 //     after it, ends no sooner than half its wait after a button-up (50 ms) after that release
-//     reached the window.
+//     reached the window. SIGTERM during the drag's hold brings the button up, and the helper
+//     dies by the signal within one and a half such waits (150 ms) of that button-up reaching
+//     the window: one wait after it, not a second for the click's release.
 //   - A helper started after Stop, which removes the token, posts nothing, for a click or for
 //     a drag. So does a helper whose token's folder is gone (for a drag too) or can't be
 //     written to, or whose token can't be read. Each says which.
@@ -312,6 +314,9 @@ const firstOfDouble = new RegExp(`^${literal(BY_STOP)}, after the first click of
 // How long the helper waits after a button-up before it may end, since a mouse event posted as
 // the last thing a program does is lost (device-ui.swift).
 const RELEASE_WAIT_MS = 100;
+// How long after its last button-up reached the target a helper that waits once may end: one
+// wait and half of another, which a second wait would pass.
+const ONE_RELEASE_WAIT_MS = RELEASE_WAIT_MS * 1.5;
 // How far from its wait apart the first button-up and the second press may reach the target,
 // for a drag after a click and a timed double-click, as for a held drag's pause.
 const GAP_SLACK_MS = 50;
@@ -741,6 +746,18 @@ const CASES = [
     status: HAPPENED,
     stderr: new RegExp(`^${literal(BY_STOP)}, and the helper released the button at [\\d.]+, [\\d.]+ during the drag's hold: its first move had happened, its second hadn't$`),
     upAfterDragMs: PAUSE_STOP_MS,
+    events: (x, y) => [...clicked(x, y), { type: "down", x, y }, { ...DRAGGED, x: x + 30, y: y - 20 }, { type: "up", x: x + 30, y: y - 20 }],
+  },
+  // The click's release, posted with no wait after it, has had its wait by the time the drag's
+  // button comes up, so the helper owes only that button-up's.
+  {
+    name: "SIGTERM during the hold of a drag after a click: the helper releases the button at once, with no second move, "
+      + "then dies by the signal one button-up's wait later, not two",
+    target: [...RECT, "--signal-at-drag", "SIGTERM"],
+    command: clickDrag,
+    status: "SIGTERM",
+    upAfterDragMs: PAUSE_STOP_MS,
+    endWithinUpMs: ONE_RELEASE_WAIT_MS,
     events: (x, y) => [...clicked(x, y), { type: "down", x, y }, { ...DRAGGED, x: x + 30, y: y - 20 }, { type: "up", x: x + 30, y: y - 20 }],
   },
   // A helper that died by a quit signal would leave a crash report, so it exits instead.
@@ -1720,6 +1737,8 @@ async function failures(test, binaries) {
         && `the first button-up and the second press reached the target ${gap?.toFixed(1)} ms apart, not ${test.gapMs.join(" to ")}`,
       test.endAfterUpMs !== undefined && !(endAfterUp >= test.endAfterUpMs)
         && `the helper ended ${endAfterUp?.toFixed(1)} ms after its last button-up reached the target, under ${test.endAfterUpMs}: too soon for that button-up to be safe`,
+      test.endWithinUpMs !== undefined && !(endAfterUp <= test.endWithinUpMs)
+        && `the helper ended ${endAfterUp?.toFixed(1)} ms after its last button-up reached the target, over ${test.endWithinUpMs}: longer than that button-up's one wait`,
       test.pausedMs && !(paused >= test.pausedMs[0] && paused <= test.pausedMs[1])
         && `the two drag events reached the target ${paused?.toFixed(1)} ms apart, not ${test.pausedMs.join(" to ")}`,
       held && `the button was left held, and ${held.released ? "has been released" : "could not be released"}`,
