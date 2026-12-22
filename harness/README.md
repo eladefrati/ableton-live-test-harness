@@ -93,8 +93,8 @@ projects whose checks it runs beside it.
   `notes` in the Arrangement on Operator, or on another instrument that `instrument` names as
   `[root, item]`. It moves the effect onto an audio track of its own, `harness-plugin`, fed
   by that track. It adds `harness-dry` and `harness-wet` to record the signal and the
-  effect's Post FX output. Its `restore()` moves the effect back to where it was and deletes
-  the four tracks. `signalTracks` refuses in a set that already holds a `harness-signal` or
+  effect's Post FX output. Its `restore()` moves the effect back to where it was, deletes
+  the four tracks, and disarms the effect's track if that armed it. `signalTracks` refuses in a set that already holds a `harness-signal` or
   `harness-plugin` track, as one saved with a rig in it does.
   `recordSignal(live, rig, {start, length, during})` records both (through
   `recordArrangement`, so `during` actions work) and resolves with `{dry, wet,

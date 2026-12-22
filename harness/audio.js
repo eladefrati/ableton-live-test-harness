@@ -24,19 +24,29 @@ const MONITOR_IN = 0; // Track.current_monitoring_state: 0 In, 1 Auto, 2 Off
 //   harness-dry     audio track recording harness-signal Post FX
 //   harness-wet     audio track recording harness-plugin Post FX
 // Resolves with their indices, the device's index on harness-plugin, and restore(), which
-// moves the device back to (track, device) and deletes the four tracks. Call restore in a
-// `finally`. notes: [{pitch, start, duration, velocity}] in beats, within `beats`.
+// moves the device back to (track, device), deletes the four tracks, and disarms `track` if it
+// wasn't armed before. Call restore in a `finally`. notes: [{pitch, start, duration, velocity}]
+// in beats, within `beats`.
 // bitDepth: the bit depth the check needs Live to record at (32 for float, which doesn't
 // clip above 1.0 or quantize); it refuses before adding tracks if Live is set otherwise,
 // and recordSignal then checks the recorded files.
 async function signalTracks(live, { track, device, notes, beats, instrument = ["Instruments", "Operator"], bitDepth }) {
   if (bitDepth !== undefined) await requireRecordBitDepth(bitDepth);
   const first = await live.get("song", "num_tracks");
+  const isArmed = async () => (await live.trackData("arm"))[track][0];
+  const wasArmed = await isArmed();
   let moved = null;
   const restore = async () => {
-    if (moved !== null) await live.moveDevice(pluginTrack, moved, track, device);
+    const moving = moved !== null;
+    if (moving) await live.moveDevice(pluginTrack, moved, track, device);
     moved = null;
     await live.deleteTracks(Object.values(NAMES), first);
+    // With Options.txt's -EnableArmOnSelection, moving the device back to a MIDI track armed
+    // it, and recordArrangement then refuses (live-notes.md).
+    if (moving && !wasArmed && (await isArmed())) {
+      live.set("track", "arm", track, 0);
+      await live.sync();
+    }
   };
   let pluginTrack;
   try {

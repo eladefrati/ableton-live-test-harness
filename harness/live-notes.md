@@ -610,9 +610,13 @@ JUCE says the mouse was dragged (ADR-0025).
 - `-EnableArmOnSelection` is an optional `Options.txt` entry. The rest of this entry applies
   only with it set. With it, the arm follows the selection. While a track is armed,
   selecting another moves the arm to it. With no track armed, selecting a track arms nothing
-  (Live 12.4.16). Loading an instrument armed its track. `signalTracks` disarms the source
-  track after loading its instrument, or `recordArrangement` refuses. Loading a MIDI effect
-  onto a track, with no track armed, armed nothing.
+  (Live 12.4.16, and 13.0b32 on macOS 26, Intel). Putting an instrument or an audio effect on
+  a MIDI track armed the track, also with the track selected already: an instrument loaded,
+  and an audio effect loaded or moved there from another track. A MIDI effect loaded or moved
+  onto a MIDI track armed nothing, and neither did an audio effect put on an audio track
+  (Live 13.0b32). `signalTracks` disarms the source track after loading its instrument, or
+  `recordArrangement` refuses. Its `restore()` moves the effect back, and then disarms that
+  track if it wasn't armed before.
 - `/live/view/set/selected_track` once left the selection unchanged, with no error sent or
   logged. After a track had been armed, recorded in the Arrangement (`recordArrangement`),
   and disarmed, setting another track and then `sync()` still read the old track from
