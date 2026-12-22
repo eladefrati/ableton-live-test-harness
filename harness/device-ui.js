@@ -434,7 +434,7 @@ function helperEnvironment() {
   return env;
 }
 
-// One line, whatever the reason, since a failed build's is the compiler's whole output.
+// One line, whatever the reason, since a failed build's goes on with the compiler's whole output.
 const warnNoBorder = (reason) => console.error(`warn harness-computer-use couldn't show its border: ${reason.split("\n")[0]}. The run clicks without it`);
 
 // How long the overlay has to say that its windows are on screen. By itself it gives up

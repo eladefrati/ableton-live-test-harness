@@ -64,6 +64,8 @@ async function helperBinary(source, cache = HELPER_CACHE) {
   try {
     await run("swiftc", ["-O", source, "-o", partial], {
       warned: (text) => console.error(`warn swiftc on ${path.basename(source)}: ${text}`),
+    }).catch((error) => {
+      throw new Error(`swiftc failed on ${path.basename(source)}: ${buildFailure(error)}`, { cause: error });
     });
     fs.renameSync(partial, binary);
   } finally {
@@ -72,6 +74,15 @@ async function helperBinary(source, cache = HELPER_CACHE) {
   marked.add(binary);
   pruneUnused(cache, name);
   return binary;
+}
+
+// Why swiftc failed, from run's error: the compiler's first error, then, if it said more,
+// everything it said. The first line alone is enough for a caller that shows one line.
+function buildFailure({ stderr, cause }) {
+  const said = (stderr || "").trim();
+  if (!said) return typeof cause.code === "number" ? `exit status ${cause.code}` : cause.signal ? `ended by ${cause.signal}` : cause.message;
+  const first = said.split("\n").find((line) => /\berror: /.test(line));
+  return first === undefined || first === said ? said : `${first}\n${said}`;
 }
 
 // Sets the build's access and modification times to now, on this process's first lookup, and

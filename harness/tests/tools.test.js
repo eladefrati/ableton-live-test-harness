@@ -128,6 +128,22 @@ test("a helper that builds with a compiler warning is built, and the warning sho
   assert.match(said[0], /^warn swiftc on one\.swift: .*one\.swift:\d+:\d+: warning: /);
 });
 
+test("a helper that can't be built is named with the compiler's first error, not its command line",
+  { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
+  const said = await withSource(t, async (write, cache) => {
+    const source = write("func one() { var x = 1; print(x) }\none()\nnope()\n");
+    await assert.rejects(helperBinary(source, cache), (error) => {
+      const [first, ...rest] = error.message.split("\n");
+      assert.match(first, /^swiftc failed on one\.swift: .*one\.swift:3:\d+: error: /);
+      // Then everything the compiler said, its warning too.
+      assert.match(rest.join("\n"), /one\.swift:1:\d+: warning: /);
+      assert.doesNotMatch(error.message, /swiftc -O/);
+      return true;
+    });
+  });
+  assert.deepEqual(said, []);
+});
+
 test("a build that another process deletes as this process first finds it is built again",
   { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tools-test-"));
