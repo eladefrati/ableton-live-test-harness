@@ -187,6 +187,17 @@ function startCapture(file, { name, ext, root = CAPTURES, now = new Date() } = {
   };
 }
 
+// Rewords the message of `error`, thrown by the writer of `writing`, a hidden name: writers name
+// the path they were given, and nothing is left there. Whatever has no message, or one that
+// can't be changed, is left as it is.
+function nameInFolder(error, writing) {
+  if (typeof error?.message !== "string") return;
+  const hidden = path.dirname(writing);
+  try {
+    error.message = error.message.replaceAll(hidden + path.sep, path.dirname(hidden) + path.sep);
+  } catch {}
+}
+
 // Saves a capture as startCapture does, written by `write` at the path it is given, and then,
 // not before, so a capture made from another one there can read it, prunes the folder. One
 // that fails leaves nothing under a hidden name, and no empty folder made for it, and its error
@@ -201,11 +212,7 @@ async function saveCapture(file, options, write) {
     saved = capture.finish();
   } catch (error) {
     capture.abandon();
-    // Writers name the path they were given, and nothing is left there.
-    if (capture.writing !== capture.file) {
-      const hidden = path.dirname(capture.writing);
-      error.message = error.message.replaceAll(hidden + path.sep, path.dirname(hidden) + path.sep);
-    }
+    if (capture.writing !== capture.file) nameInFolder(error, capture.writing);
     throw error;
   }
   return { file: saved, value };

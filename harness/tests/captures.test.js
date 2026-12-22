@@ -81,6 +81,15 @@ test("a capture in the folder that fails names it in the folder in its error, no
   }
 });
 
+test("a capture in the folder that fails with something whose message can't be changed, or that has none, fails with that", async (t) => {
+  const root = folder(t);
+  for (const thrown of ["a string", undefined, null, { code: 3 }, new DOMException("aborted", "AbortError"), Object.freeze(new Error("frozen"))]) {
+    const caught = await saveCapture(undefined, { name: "live-window", ext: ".png", root }, async () => { throw thrown; })
+      .then(() => assert.fail("it didn't fail"), (error) => error);
+    assert.equal(caught, thrown);
+  }
+});
+
 test("two captures given no file at the same moment, of the same thing, are both kept, each under a name of its own", async (t) => {
   const root = folder(t);
   const now = new Date(2030, 0, 2, 3, 4, 5, 6);
