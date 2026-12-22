@@ -90,6 +90,13 @@ test("the command line's build replaces the one the check names, and the check's
   assert.equal(runOptions([], options).device, "Device");
 });
 
+test("a check's own flags and tempo stay over the command line's, which apply without them", () => {
+  const own = { flags: new Set(["--keep"]), tempo: 120 };
+  assert.deepEqual(runOptions([], own), own);
+  assert.deepEqual(runOptions(["--tempo", "97"], own), own);
+  assert.deepEqual(runOptions(["--keep", "--tempo", "97"], {}), { flags: new Set(["--keep"]), tempo: 97 });
+});
+
 test("run refuses a tempo outside Live's range before it connects", async () => {
   const options = { device: "Device", builds: "/nowhere" };
   await assert.rejects(run([], { ...options, tempo: 10 }), /Tempo 10 is outside 20-999 BPM/);

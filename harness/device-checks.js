@@ -277,8 +277,12 @@ function commandLine(argv) {
   return { flags, ...given };
 }
 
-// The options of a run: the check's own, and over them what its command line gives.
-const runOptions = (argv, options) => ({ ...options, ...commandLine(argv) });
+// The options of a run: the command line's, and over them the check's own, except that --build
+// replaces the build the check names.
+function runOptions(argv, options) {
+  const given = commandLine(argv);
+  return { ...given, ...options, ...(given.build && { build: given.build }) };
+}
 
 // Runs the cases as a script, with the command line's flags, tempo and build, and exits 1 if any
 // case fails or the run errors.
