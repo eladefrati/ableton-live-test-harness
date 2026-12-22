@@ -6,10 +6,11 @@
 #
 # The repos are the folders beside this harness clone (~/dev for a clone at
 # ~/dev/ableton-live-test-harness), and on the remote the folder at the same path under its
-# user's home. <repo> is a git repo there or one level down: "project", or "product/repo" for
-# a folder that holds a repo per format; or a git worktree of such a repo, at any depth there
-# ("project/.worktrees/branch"), whose repo's .git is copied with it, so git works in the
-# remote's copy of the worktree. Copies this Mac's working copies of the clone and of
+# user's home. <repo> is a folder there, at any depth, in git or not: "project", or
+# "product/repo" for a folder that holds a repo per format. For a git worktree
+# ("project/.worktrees/branch") its repo's .git is copied with it, so git works in the
+# remote's copy of the worktree. A folder that holds repos without being one ("product") is
+# refused. Copies this Mac's working copies of the clone and of
 # <repo> to the remote, then runs <command> there in <repo>, with LIVE_HARNESS set to the
 # remote's copy of harness/, and exits with its status. The remote may not be able to fetch from this Mac, so code reaches
 # it only by this push; working copies, not commits, because checks prove builds before they
@@ -31,7 +32,7 @@
 set -euo pipefail
 
 if (( $# < 2 )); then
-  print -u2 "usage: harness/remote.sh <repo beside the harness clone, or product/repo> <command...>"
+  print -u2 "usage: harness/remote.sh <folder beside the harness clone, or a path below one> <command...>"
   exit 2
 fi
 repo=$1; shift
@@ -57,17 +58,15 @@ if [[ -z $host ]]; then
   exit 2
 fi
 
-# Folder names, and the folder a git repo or a worktree of one: ".", "..", an empty name, or a
-# folder that holds repos would sync (and --delete) a parent of a repo on the remote, such as
-# all of its repos, its home, or the other repos of a product. A repo is one or two names
-# down; a worktree, whose .git is a file, may be deeper, as no repo is inside it.
+# ".", "..", an empty name, or a folder that holds repos would sync (and --delete) a parent of
+# a repo on the remote, such as all of its repos, its home, or the other repos of a product.
 parts=("${(@s:/:)repo}")
 if (( ${parts[(I)]} || ${parts[(I).]} || ${parts[(I)..]} )); then
-  print -u2 "remote.sh: <repo> must be a folder name in $root, one level down (product/repo), or a worktree's path there, got: $repo"
+  print -u2 "remote.sh: <repo> must be the path of a folder from $root, such as project or product/repo, got: $repo"
   exit 2
 fi
 if [[ ! -d $root/$repo ]]; then
-  print -u2 "remote.sh: no such repo: $root/$repo"
+  print -u2 "remote.sh: no such folder: $root/$repo"
   exit 2
 fi
 # For a worktree: the folder of its repo, under $root, and its own git folder in that repo's
@@ -85,12 +84,14 @@ if [[ -f $root/$repo/.git ]]; then
   fi
   main=${${local_common:h}#$root/}
   gitdir=${local_gitdir#$root/}
-elif (( $#parts > 2 )); then
-  print -u2 "remote.sh: <repo> must be a folder name in $root, one level down (product/repo), or a worktree's path there, got: $repo"
-  exit 2
 elif [[ ! -e $root/$repo/.git ]]; then
-  print -u2 "remote.sh: not a git repo: $root/$repo (give the repo, not a folder that holds repos)"
-  exit 2
+  # Folders the sync leaves alone aren't looked in. The last slash has find follow a link.
+  held=$(find "$root/$repo/" \( -name .venv -o -name node_modules -o -name __pycache__ \) -prune \
+    -o -name .git -print -quit)
+  if [[ -n $held ]]; then
+    print -u2 "remote.sh: $root/$repo holds a git repo, ${${held:h}/\/\///}: give the repo, not a folder that holds repos"
+    exit 2
+  fi
 fi
 
 # A check's logs at any depth, so that a sync of a repo leaves those of a worktree inside it.

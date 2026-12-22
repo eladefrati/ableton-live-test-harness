@@ -58,7 +58,7 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
   const remoteSh = at(...clone, "harness", "remote.sh");
   write(remoteSh, fs.readFileSync(path.join(__dirname, "..", "remote.sh")));
   write(at(...clone, "harness", "captures.js"), fs.readFileSync(path.join(__dirname, "..", "captures.js")));
-  // remote.sh syncs only a git repo: a folder with a .git in it, beside the clone.
+  // A git repo as remote.sh knows one: a folder with a .git in it, beside the clone.
   const repo = (...parts) => fs.mkdirSync(path.join(at(...clone), "..", ...parts, ".git"), { recursive: true });
   repo(clone[clone.length - 1]);
   fs.mkdirSync(at("there"));
@@ -137,19 +137,45 @@ test("remote.sh run from a clone outside the home folder refuses, and touches no
   assert.deepEqual(fs.readdirSync(mac.at("there")), []);
 });
 
-test("remote.sh refuses anything but a git repo beside the clone or one level down, or a worktree, and touches nothing on the remote", (t) => {
+test("remote.sh runs a folder that isn't a git repo, at any depth beside the clone, and brings its logs back", (t) => {
+  const mac = macs(t);
+  for (const folder of ["folder", "group/folder", "group/deeper/folder"]) {
+    const parts = folder.split("/");
+    mac.write(mac.at("here", "dev", ...parts, "src", "file.txt"), "here");
+    const ran = run(mac, folder, "sh", "-c", "cat src/file.txt > ran.txt; mkdir -p tests/live/logs; echo log > tests/live/logs/run.log; exit 3");
+    assert.equal(ran.status, 3, `${folder}: ${ran.stderr}`);
+    assert.equal(read(mac.at("there", "dev", ...parts, "ran.txt")), "here", folder);
+    assert.equal(read(mac.at("here", "dev", ...parts, "tests", "live", "logs", "run.log")), "log\n", folder);
+  }
+});
+
+test("remote.sh takes a folder whose only repos are in folders the sync leaves alone", (t) => {
+  const mac = macs(t);
+  mac.repo("folder", "node_modules", "dependency");
+  const ran = run(mac, "folder", "touch", "ran.txt");
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.ok(fs.existsSync(mac.at("there", "dev", "folder", "ran.txt")));
+});
+
+test("remote.sh refuses a folder that holds a git repo or a worktree without being one, and a path that isn't a folder's, and touches nothing on the remote", (t) => {
   const mac = macs(t);
   mac.repo("product", "format");
   mac.repo("a", "b", "c");
-  mac.write(mac.at("here", "dev", "folder", "file.txt"), "not a repo");
+  mac.write(mac.at("here", "dev", "worktrees", "branch", ".git"), "gitdir: elsewhere\n");
+  fs.symlinkSync("product", mac.at("here", "dev", "link"));
   mac.write(mac.at("there", "dev", "keep.txt"), "kept");
-  // A folder holding repos, a folder that isn't one, one that doesn't exist, one too deep, and
-  // paths that name a parent of a repo.
-  for (const repo of ["product", "folder", "missing", "a/b/c", "", ".", "..", "./product", "product/.", "product/..",
-    "../dev", "/product", "product/", "product//format"]) {
-    const ran = run(mac, repo, "touch", "ran.txt");
-    assert.equal(ran.status, 2, `${JSON.stringify(repo)}: ${ran.stderr}`);
-    assert.match(ran.stderr, /^remote\.sh: /, JSON.stringify(repo));
+  for (const [folders, reason] of [
+    // Folders holding a repo one and two levels down, a worktree, and a repo through a link.
+    [["product", "a", "a/b", "worktrees", "link"], /^remote\.sh: .* holds a git repo/],
+    [["missing", "product/missing"], /^remote\.sh: no such folder/],
+    // Paths that name a parent of a repo, or a folder by another path than its own.
+    [["", ".", "..", "./product", "product/.", "product/..", "../dev", "/product", "product/", "product//format"], /^remote\.sh: <repo> must be/],
+  ]) {
+    for (const folder of folders) {
+      const ran = run(mac, folder, "touch", "ran.txt");
+      assert.equal(ran.status, 2, `${JSON.stringify(folder)}: ${ran.stderr}`);
+      assert.match(ran.stderr, reason, JSON.stringify(folder));
+    }
   }
   assert.deepEqual(fs.readdirSync(mac.at("there", "dev")), ["keep.txt"]);
   assert.ok(!fs.existsSync(mac.at("there", "ran.txt")));

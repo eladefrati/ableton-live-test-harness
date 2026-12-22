@@ -670,14 +670,17 @@ The repos are the folders beside this clone (`~/dev` for a clone at
 `~/dev/ableton-live-test-harness`), which must be under your home folder. On the remote they
 are the folder at the same path under its user's home. `<repo>` is one of these:
 
-- a git repo there
-- a git repo one level down (`product/repo`, for a folder that holds a repo per format)
-- a git worktree of such a repo at any depth there (`project/.worktrees/branch`)
+- a git repo there, at any depth (`project`, or `product/repo` for a folder that holds a repo
+  per format)
+- a git worktree of such a repo, at any depth too (`project/.worktrees/branch`)
+- a folder that isn't in git, at any depth
 
-`remote.sh` refuses any other path, and a folder that isn't a repo. So it never syncs, or
-deletes in, a parent of a repo on the remote. For a worktree it copies its repo's `.git`
-too, and points the remote's copy of the worktree's `.git` file at it. So git, and the
-commit in a check's log, work there. The rest of the repo's working copy isn't copied.
+`remote.sh` refuses a folder that isn't a repo but has one, or a worktree, at any depth inside
+it (`product`). So it never syncs, or deletes in, a parent of a repo on the remote. It doesn't
+look in `.venv`, `node_modules`, and `__pycache__`, which it doesn't copy. For a worktree it
+copies its repo's `.git` too, and points the remote's copy of the worktree's `.git` file at it.
+So git, and the commit in a check's log, work there. The rest of the repo's working copy isn't
+copied.
 To run checks from a worktree of this clone, so that runs from the clone don't see changes
 in progress, put the worktree in a folder beside the clone (`../<clone>-<branch>` from the
 clone). Don't put it inside the clone: `remote.sh` refuses it there, as its repo isn't then
