@@ -28,6 +28,8 @@ import ScreenCaptureKit
 
 // How long a stopped recording may take to finish its file.
 let FINISH_SECONDS = 10.0
+// How long the result waits for the reason a stream ended by itself, once its file is finished.
+let REASON_SECONDS = 2.0
 // The process that started this one, taken first. The recording stops when it ends.
 let PARENT = getppid()
 
@@ -56,10 +58,15 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
     var stream: SCStream?
     var output: SCRecordingOutput?
     var stopping = false
-    // Why the stream ended before it was stopped, if it did: set on ScreenCaptureKit's queue
-    // and read on another, so under a lock.
+    // Whether stop() was called, and why the stream ended before it was stopped, if it did.
+    // ScreenCaptureKit's callbacks come on queues of its own, so both are under a lock.
     private let lock = NSLock()
+    private var stopAsked = false
     private var endedEarly: String?
+    var stopped: Bool {
+        get { lock.withLock { stopAsked } }
+        set { lock.withLock { stopAsked = newValue } }
+    }
     var early: String? {
         get { lock.withLock { endedEarly } }
         set { lock.withLock { endedEarly = newValue } }
@@ -98,6 +105,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
     // Stops the stream; the recording output then finishes the file.
     func stop() {
         guard !stopping, let stream else { return }
+        stopped = true
         stream.stopCapture { _ in }
         awaitFinish()
     }
@@ -115,7 +123,6 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
     // says why it ended early.
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         complain("The recording stopped: \(error.localizedDescription)")
-        // Here, before anything that finishes the file, which reads it.
         early = error.localizedDescription
         DispatchQueue.main.async {
             if !self.stopping { self.awaitFinish() }
@@ -136,8 +143,11 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
         fail("The recording failed: \(error.localizedDescription)")
     }
 
-    // The length is read from the file, since recordedDuration came in whole seconds.
+    // The length is read from the file, since recordedDuration came in whole seconds. A file
+    // finished before a stop is a stream that ended early. Nothing orders this and
+    // didStopWithError, which has the reason, so the result waits for it.
     func recordingOutputDidFinishRecording(_ output: SCRecordingOutput) {
+        let endedItself = !stopped
         let file = self.file
         let finished = self.finished
         Task {
@@ -153,8 +163,13 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
                 }
             }
             var result: [String: Any] = ["seconds": duration.seconds, "bytes": bytes]
-            // Read once the file has been read, the latest it can be.
-            if let early = self.early { result["early"] = early }
+            let deadline = Date(timeIntervalSinceNow: REASON_SECONDS)
+            while endedItself, self.early == nil, Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            if let early = self.early ?? (endedItself ? "The stream ended before it was stopped" : nil) {
+                result["early"] = early
+            }
             printJSON(result)
             exit(0)
         }

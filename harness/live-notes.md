@@ -533,6 +533,13 @@ JUCE says the mouse was dragged (ADR-0025).
   display from idle sleep while it records. A display put to sleep on purpose (`pmset
   displaysleepnow`) still sleeps, up to about a second late, and the video freezes from then
   on, a freeze that `harness/checks/video-record.js` catches by comparing frames.
+- A window that closes ends its recording with two callbacks from ScreenCaptureKit, on queues
+  of its own: the stream's error, which has the reason, and the file finished. The error came
+  first by 26 to 40 ms in 6 runs, but nothing orders them. With the error held up in the
+  helper, the file was finished without waiting for it, and the result didn't say that the
+  recording ended early. So `video.swift` takes a file finished before any stop as ended early,
+  and waits up to 2 s for the reason, or else says "The stream ended before it was stopped"
+  (macOS 26, Intel Mac).
 - `recordVideo` and `cli.js video --seconds` refuse a length that isn't a finite number of
   seconds above 0, and so does `video.swift`. The helper took `Infinity`, and only a stop
   would have ended that recording.

@@ -577,7 +577,9 @@ projects whose checks it runs beside it.
   - A video whose run's stderr closes after 2 s, as an ssh session's does when it ends. The
     recording must end then.
   - A video of a window that closes after 2 s, a panel of its own
-    (`checks/pointer-target.swift`). The result must say that the video ended early.
+    (`checks/pointer-target.swift`). The result must say that the video ended early. It must
+    say so too when the reason comes 0.5 s late, after the file is finished (a copy of the
+    helper built with that delay).
   - A video whose run is killed after 3 s. Its helper must end within 15 s, with the file
     whole and 3 s long.
 
@@ -591,7 +593,7 @@ projects whose checks it runs beside it.
   save to the captures folder, moved out of its unfinished folder, and say where. The check
   deletes what they saved. The frames are for looking at. With `--out` the videos and frames
   are kept in that folder, and otherwise deleted. The check leaves the transport stopped,
-  and takes about 70 s.
+  and takes about 90 s.
 - `checks/midi-map.js`: checks `midi.js` (ADR-0018) and the map modes on Auto Filter. It
   opens the `Harness` port, maps Frequency to a CC in MIDI Map Mode (a press through
   `device-ui.js` and a CC), and checks that CCs then move Frequency to its ends and between.

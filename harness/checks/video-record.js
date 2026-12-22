@@ -5,17 +5,17 @@
 // changes, it records Live's main window and, with Live in front, the main display for a
 // length of time, a video around a command, one around a command given Ctrl-C, one that
 // cli.js video stops on SIGTERM, one whose run's stderr closes, as an ssh session's does, one
-// of a window that closes (a panel of its own, pointer-target.swift), and one whose run is
-// killed, and saves frames of each; and the captures cli.js makes given no file, which it
-// deletes. Every video must be playable, as long as asked within a tolerance, and have a
-// frame at each time checked, and the frames of one that moved, each second and 0.25 s
-// before its end, must each differ from the one before; the frames are left to look at with
-// --out. Leaves the transport stopped.
+// of a window that closes (a panel of its own, pointer-target.swift), one of such a window with
+// the reason held up, and one whose run is killed, and saves frames of each; and the captures
+// cli.js makes given no file, which it deletes. Every video must be playable, as long as asked
+// within a tolerance, and have a frame at each time checked, and the frames of one that moved,
+// each second and 0.25 s before its end, must each differ from the one before; the frames are
+// left to look at with --out. Leaves the transport stopped.
 //
 //   node harness/checks/video-record.js [--out <folder>]
 //
 // Without --out the videos and frames go to a temp folder, deleted at the end. Takes about
-// 70 s.
+// 90 s.
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -106,6 +106,59 @@ function node(args, line, { detached = false } = {}) {
     if (!line) resolve({ child, ended, exited });
     ended.then(({ code, signal }) => reject(new Error(`It ended before it said "${line}" (${signal ?? `status ${code}`}): ${err.trim()}`)));
   });
+}
+
+// Records a window that closes 2 s in to `name` in `folder` with the video helper `helper`. The
+// result must say that the recording ended early.
+async function recordClosingWindow(folder, name, helper) {
+  // A window of the check's own, which it can close. The helper records any window by id.
+  const file = path.join(folder, name);
+  fs.rmSync(file, { force: true });
+  const target = spawn(await tools.helperBinary(TARGET), ["200", "200", "300", "200"], { stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    const shown = await new Promise((resolve, reject) => {
+      let said = "";
+      target.stdout.on("data", (data) => {
+        said += data;
+        const line = said.split("\n").find((l) => l.startsWith("{"));
+        if (line) resolve(JSON.parse(line));
+      });
+      target.on("close", (code) => reject(new Error(`pointer-target ended with status ${code}`)));
+    });
+    const { child, ended } = await node(["-e", `
+      const { spawn } = require("node:child_process");
+      const helper = spawn(${JSON.stringify(helper)}, ["record", ${JSON.stringify(file)}, "window", "${shown.window}", "10"], { stdio: ["ignore", "pipe", "inherit"] });
+      helper.stdout.pipe(process.stdout);
+      helper.on("close", (code) => { process.exitCode = code; });`], "recording");
+    await sleep(2000);
+    target.kill("SIGTERM");
+    const { code, out } = await within(ended, 15000, "The recording went on 15 s after its window closed").catch((error) => {
+      child.kill("SIGINT");
+      throw error;
+    });
+    if (code !== 0) throw new Error(`The helper ended with status ${code}`);
+    const result = JSON.parse(out.trim().split("\n").pop());
+    if (!result.early) throw new Error(`The result doesn't say the recording ended early: ${JSON.stringify(result)}`);
+    if (!near(result.seconds, 2)) throw new Error(`The video is ${result.seconds} s long`);
+    return `${result.seconds.toFixed(2)} s, early: ${result.early}; ${await frames(file, [1], { still: true })}`;
+  } finally {
+    target.kill("SIGTERM");
+  }
+}
+
+// The helper with the reason a stream ended by itself held up for `ms`, so that the file is
+// finished before the reason comes.
+async function helperWithLateReason(folder, ms) {
+  const callback = "didStopWithError error: Error) {";
+  const parts = fs.readFileSync(HELPER, "utf8").split(callback);
+  if (parts.length !== 2) throw new Error(`video.swift has no single "${callback}" to hold up`);
+  const source = path.join(folder, "video-late-reason.swift");
+  fs.writeFileSync(source, parts.join(`${callback}\n        usleep(${ms * 1000})`));
+  try {
+    return await tools.helperBinary(source);
+  } finally {
+    fs.rmSync(source);
+  }
 }
 
 const CASES = [
@@ -270,41 +323,11 @@ const CASES = [
   },
   {
     name: "a window that closes 2 s into its recording",
-    async run(folder) {
-      // A window of the check's own, which it can close. The helper records any window by id.
-      const file = path.join(folder, "closed.mov");
-      fs.rmSync(file, { force: true });
-      const target = spawn(await tools.helperBinary(TARGET), ["200", "200", "300", "200"], { stdio: ["ignore", "pipe", "pipe"] });
-      try {
-        const shown = await new Promise((resolve, reject) => {
-          let said = "";
-          target.stdout.on("data", (data) => {
-            said += data;
-            const line = said.split("\n").find((l) => l.startsWith("{"));
-            if (line) resolve(JSON.parse(line));
-          });
-          target.on("close", (code) => reject(new Error(`pointer-target ended with status ${code}`)));
-        });
-        const { child, ended } = await node(["-e", `
-          const { spawn } = require("node:child_process");
-          const helper = spawn(${JSON.stringify(await tools.helperBinary(HELPER))}, ["record", ${JSON.stringify(file)}, "window", "${shown.window}", "10"], { stdio: ["ignore", "pipe", "inherit"] });
-          helper.stdout.pipe(process.stdout);
-          helper.on("close", (code) => { process.exitCode = code; });`], "recording");
-        await sleep(2000);
-        target.kill("SIGTERM");
-        const { code, out } = await within(ended, 15000, "The recording went on 15 s after its window closed").catch((error) => {
-          child.kill("SIGINT");
-          throw error;
-        });
-        if (code !== 0) throw new Error(`The helper ended with status ${code}`);
-        const result = JSON.parse(out.trim().split("\n").pop());
-        if (!result.early) throw new Error(`The result doesn't say the recording ended early: ${JSON.stringify(result)}`);
-        if (!near(result.seconds, 2)) throw new Error(`The video is ${result.seconds} s long`);
-        return `${result.seconds.toFixed(2)} s, early: ${result.early}; ${await frames(file, [1], { still: true })}`;
-      } finally {
-        target.kill("SIGTERM");
-      }
-    },
+    run: async (folder) => recordClosingWindow(folder, "closed.mov", await tools.helperBinary(HELPER)),
+  },
+  {
+    name: "a window that closes 2 s into its recording, the reason coming after the file is finished",
+    run: async (folder) => recordClosingWindow(folder, "closed-late-reason.mov", await helperWithLateReason(folder, 500)),
   },
   {
     name: "a run killed 3 s into its recording",
