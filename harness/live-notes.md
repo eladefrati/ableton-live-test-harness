@@ -540,6 +540,16 @@ JUCE says the mouse was dragged (ADR-0025).
   recording ended early. So `video.swift` takes a file finished before any stop as ended early,
   and waits up to 2 s for the reason, or else says "The stream ended before it was stopped"
   (macOS 26, Intel Mac).
+- A recording's file starts before its stream says that it captures: ScreenCaptureKit called
+  `recordingOutputDidStartRecording` 10 to 34 ms before it called back `startCapture`, for a
+  window and for the display. `stopCapture` in between fails with -3808 ("Failed to stop a
+  stream that is already stopped or does not exist") and the stream captures on. So a stop
+  sent as soon as `video.swift` said `recording`, as at the end of `cli.js video -- true`, was
+  lost, and the recording failed 10 s later. The display's first picture came 12 to 24 ms
+  after that callback, a window's just before it, and a recording stopped with no picture
+  fails with "Failed due to failure to process first sample buffer". So `video.swift` holds a
+  stop until the stream captures and its first picture has come, and the video of one stopped
+  at once is about 0.1 s long (macOS 26, Intel Mac).
 - `recordVideo` and `cli.js video --seconds` refuse a length that isn't a finite number of
   seconds above 0, and so does `video.swift`. The helper took `Infinity`, and only a stop
   would have ended that recording.

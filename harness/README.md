@@ -569,6 +569,8 @@ projects whose checks it runs beside it.
 
   - Live's main window, and the main display with Live in front, for 4 s each.
   - A video around a command that runs 3 s and exits 3. The status must come back.
+  - Videos of the window and of the display stopped as soon as they record, and one around a
+    command that ends at once. Each must stop then, with its file finished.
   - A video around a command given Ctrl-C after 2 s, as a terminal gives it, to the run's
     whole process group. The command takes 1 s to clean up and exits 5. It must get one
     SIGINT, the status must come back, and the video must hold the clean-up. A

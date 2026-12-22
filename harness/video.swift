@@ -58,6 +58,13 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
     var stream: SCStream?
     var output: SCRecordingOutput?
     var stopping = false
+    // What a stop waits for, on the main queue: the stream saying that it captures, and its
+    // first picture. And whether a stop is waiting.
+    var capturing = false
+    var pictured = false
+    var stopWaits = false
+    // Whether the first picture has come, on the frames' queue.
+    var sawPicture = false
     // Whether stop() was called, and why the stream ended before it was stopped, if it did.
     // ScreenCaptureKit's callbacks come on queues of its own, so both are under a lock.
     private let lock = NSLock()
@@ -86,8 +93,8 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
         config.showsCursor = true
         config.queueDepth = 6
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
-        // The frames go to the file through the recording output; this output, which drops
-        // them, is the configuration the recording was measured with (ADR-0016).
+        // The frames go to the file through the recording output; this output only notes that the
+        // first has come.
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
         let recording = SCRecordingOutputConfiguration()
         recording.outputURL = file
@@ -99,15 +106,29 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
         self.output = output
         stream.startCapture { error in
             if let error { fail("The recording couldn't start: \(error.localizedDescription)") }
+            DispatchQueue.main.async {
+                self.capturing = true
+                self.stopIfReady()
+            }
         }
     }
 
-    // Stops the stream; the recording output then finishes the file.
+    // Stops the stream; the recording output then finishes the file. The recording output says
+    // the file has started before the stream says it captures, and may say so before the first
+    // picture. A stream told to stop before the one refuses and captures on, and a file stopped
+    // before the other can't be finished, so a stop waits for both.
     func stop() {
-        guard !stopping, let stream else { return }
+        guard !stopping, stream != nil else { return }
         stopped = true
-        stream.stopCapture { _ in }
         awaitFinish()
+        stopWaits = true
+        stopIfReady()
+    }
+
+    func stopIfReady() {
+        guard stopWaits, capturing, pictured else { return }
+        stopWaits = false
+        stream?.stopCapture { _ in }
     }
 
     func awaitFinish() {
@@ -117,7 +138,14 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
         }
     }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {}
+    func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard !sawPicture, buffer.imageBuffer != nil else { return }
+        sawPicture = true
+        DispatchQueue.main.async {
+            self.pictured = true
+            self.stopIfReady()
+        }
+    }
 
     // A window that closes ends the stream. The file is finished as on a stop, and the result
     // says why it ended early.
