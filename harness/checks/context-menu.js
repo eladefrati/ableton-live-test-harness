@@ -345,9 +345,11 @@ async function main() {
     relaunched = true;
     await relaunch();
     const live = await connect({ timeout: 5000 });
-    const display = await mac.keepDisplayOn();
-    let [first, editor] = [undefined, null];
+    let [first, editor, display] = [undefined, null, null];
     try {
+      // Inside the try, so that a display that doesn't wake still closes the client, whose
+      // port the relaunch at the end needs.
+      display = await mac.keepDisplayOn();
       first = await live.get("song", "num_tracks");
       const track = await live.createAudioTrack(TRACK);
       const device = await live.loadDevice(track, "Plug-Ins", `AUv2/${plugin.MAKER}/${plugin.NAME}`);
@@ -372,7 +374,7 @@ async function main() {
           if (first !== undefined) await live.deleteTracks([TRACK], first);
         } finally {
           live.close();
-          display.stop();
+          if (display) display.stop();
         }
       }
     }
