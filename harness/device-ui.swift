@@ -894,6 +894,10 @@ let FILE_DRAG_DWELL_MS = 250.0
 let FILE_DRAG_DWELL_EVERY_MS = 50.0
 // How long the session's window may take to go, after the drop or after Escape.
 let FILE_DRAG_GONE_MS = 2000.0
+// How long the session's window must stay unlisted to count as gone. As a session starts to
+// slide its image back, after Escape or a drop the target refused, the window server lists no
+// such window for a moment, then lists it again until the slide ends (live-notes.md).
+let FILE_DRAG_UNLISTED_MS = 150.0
 let DRAGGING_LAYER = Int(CGWindowLevelForKey(.draggingWindow))
 
 // While a file drag's session may be running, from its first drag event until its release:
@@ -931,6 +935,28 @@ func waitFor(_ ms: Double, _ done: () -> Bool) -> Bool {
     return true
 }
 
+// Waits up to `ms` for the session's window to go: unlisted in every reading for
+// FILE_DRAG_UNLISTED_MS, since one reading without it can fall in the moment a session that is
+// still on leaves it out. Looks every 10 ms, calling `each` first. Posts nothing, and doesn't
+// look for Stop itself: it runs on the ways out too.
+func sessionGone(_ drag: (pid: Int, before: Set<Int>), within ms: Double, each: () -> Void = {}) -> Bool {
+    let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(ms * 1_000_000)
+    var unlistedSince: UInt64? = nil
+    while true {
+        each()
+        let now = DispatchTime.now().uptimeNanoseconds
+        if sessionShown(drag) {
+            unlistedSince = nil
+            if now >= deadline { return false }
+        } else if let since = unlistedSince {
+            if now - since >= UInt64(FILE_DRAG_UNLISTED_MS * 1_000_000) { return true }
+        } else {
+            unlistedSince = now
+        }
+        usleep(10_000)
+    }
+}
+
 // Cancels a file drag's session before its button comes up anywhere but at the drop: Escape,
 // with no modifier flags, which ends the session with no drop also while Control, Option and
 // Command are held, then a wait for the session's window to go. A session not yet shown is
@@ -949,7 +975,7 @@ func cancelFileDrag() {
         key.flags = []
         key.post(tap: .cghidEventTap)
     }
-    fileDragCancelled = waitFor(FILE_DRAG_GONE_MS) { !sessionShown((drag.pid, drag.before)) }
+    fileDragCancelled = sessionGone((drag.pid, drag.before), within: FILE_DRAG_GONE_MS)
 }
 
 // The window at the point, front to back, leaving out a file drag's session windows, which
@@ -1007,13 +1033,12 @@ func dragFile(_ point: CGPoint, pid: Int, to target: CGPoint, targetId: Int) {
     // From here the release is the drop.
     fileDrag = nil
     complete("file drag", at: target)
-    let gone = waitFor(FILE_DRAG_GONE_MS) {
+    let gone = sessionGone((pid, before), within: FILE_DRAG_GONE_MS) {
         obeySignal()
         if let why = stopped() {
             FileHandle.standardError.write(Data("\(why), and the helper released the button at \(target.x), \(target.y): the file drag had happened\n".utf8))
             exit(HAPPENED_STATUS)
         }
-        return !sessionShown((pid, before))
     }
     if !gone {
         // The drop was posted, so the error says done, as for a gesture that had happened.

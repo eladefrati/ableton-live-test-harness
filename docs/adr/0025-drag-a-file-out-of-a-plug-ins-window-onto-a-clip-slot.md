@@ -60,8 +60,11 @@ Measured on an Intel Mac, macOS 26.7.3, Live 13.0b30 (`harness/live-notes.md`):
    Then one drag event goes to the slot's centre, more go there every 50 ms for 250 ms, so
    the slot sees the drag before the drop, and Live's main window is checked again to be
    topmost there, the session's window left out. The button comes up there, and the helper
-   waits up to 2 s for the session's window to go. A Stop or an ending signal during that
-   wait ends the helper at once, as after any gesture that had happened (ADR-0012).
+   waits up to 2 s for the session's window to go. The window has gone once no reading has
+   listed it for 150 ms, since the window server leaves a session's window out for a moment
+   as its image starts to slide back (`harness/live-notes.md`). A Stop or an ending signal
+   during that wait ends the helper at once, as after any gesture that had happened
+   (ADR-0012).
 4. **No bound on the distance.** The end is the slot, checked as in decision 2, not a
    distance. The gesture lasts at most about 3.5 s by the waits above.
 5. **Once the session may have started, every way out cancels it.** From the first drag event

@@ -316,7 +316,8 @@ JUCE says the mouse was dragged (ADR-0025).
 - A drag event at an empty clip slot of an audio track in the Session view and the release
   there made a clip of the file in that slot: named after the file, its `file_path` the file
   where the plug-in wrote it, 2 beats long for 1 s at 120 BPM. The clip read back over OSC 48
-  to 84 ms after `dragFile` had returned, which waits for the session's window to go. One drag
+  to 84 ms after the first reading that no longer listed the session's window; `dragFile`
+  returns 150 ms after that reading (below). One drag
   event at the slot and the release with no wait between them made the clip too, the session
   having started only after the release was posted.
 - Escape posted during the session ended it with no drop about 0.6 s later, with Live in front.
@@ -331,6 +332,15 @@ JUCE says the mouse was dragged (ADR-0025).
   have, 1 s from its first drag event.
 - A drop the target refused kept the session's window on screen about 0.6 s, while the dragged
   image slid back to the source (between the test app's windows).
+- As a session starts to slide its image back, the window server lists no such window for a
+  moment, then lists the same window again until the slide ends, about 0.6 s later. The gap
+  came 30 to 130 ms after the Escape that cancelled a session, and at a drop the target
+  refused, and lasted 1 to 34 ms, read every millisecond. After a drop the target took, the
+  window went and didn't return. A wait that took its first reading without the window as
+  the session's end returned about 0.5 s before the window went in 10 of 60 cancelled drags.
+  So the helper takes the window as gone only once no reading has listed it for 150 ms, and
+  `checks/file-drag-windows.swift` reports every time the window comes and goes (between the
+  test app's windows, with other programs keeping the Mac's processors busy).
 - Live's Accessibility tree names the Session view's slots in a group titled `Slots`: an
   empty slot `in track <track name>, scene <n>`, with ` <scene name>` after `<n>` for a named
   scene, and a slot with a clip `<clip name>, stopped, in track ...`. The track name is the

@@ -126,15 +126,23 @@ async function heldModifiers() {
 
 const of = (events, type) => events.filter((e) => e.type === type);
 
+// When the session's window went for good: its last "gone", if no "shown" follows it. The
+// window server leaves the window out for a moment as a session starts to slide its image back
+// (live-notes.md), so the first "gone" may not be the last.
+function wentAt(events) {
+  const last = events.findLast((e) => e.type === "shown" || e.type === "gone");
+  return last?.type === "gone" ? last.at : undefined;
+}
+
 // What differs, for a session that must have ended with no drop before the helper returned.
 function cancelled(events, endedAt) {
   const ended = of(events, "ended");
-  const gone = of(events, "gone");
+  const went = wentAt(events);
   return [
     of(events, "drop").length && `the file was dropped: ${JSON.stringify(of(events, "drop"))}`,
     !of(events, "session").length && "the source started no session",
     ended.length !== 1 ? `the session ended ${ended.length} times` : ended[0].operation !== 0 && `the session ended with operation ${ended[0].operation}, not none`,
-    !gone.length ? "the session's window never went" : gone[0].at > endedAt && `the session's window went ${Math.round(gone[0].at - endedAt)} ms after the helper had ended`,
+    went === undefined ? "the session's window never went" : went > endedAt && `the session's window went ${Math.round(went - endedAt)} ms after the helper had ended`,
   ].filter(Boolean);
 }
 
@@ -147,12 +155,12 @@ const CASES = [
       const events = windows.events();
       const drops = of(events, "drop");
       const ended = of(events, "ended");
-      const gone = of(events, "gone");
+      const went = wentAt(events);
       return [
         result.status !== 0 && `the helper exited ${result.status}: ${result.stderr}`,
         (drops.length !== 1 || fs.realpathSync(drops[0].path) !== fs.realpathSync(FILE)) && `the target got ${JSON.stringify(drops)}, not one drop of ${FILE}`,
         (ended.length !== 1 || ended[0].operation === 0) && `the session ended ${JSON.stringify(ended)}, not once with an operation`,
-        !gone.length ? "the session's window never went" : gone[0].at > result.endedAt && `the session's window went ${Math.round(gone[0].at - result.endedAt)} ms after the helper had ended`,
+        went === undefined ? "the session's window never went" : went > result.endedAt && `the session's window went ${Math.round(went - result.endedAt)} ms after the helper had ended`,
       ].filter(Boolean);
     },
   },
@@ -229,15 +237,15 @@ const CASES = [
       await sleep(2 * EVENT_WAIT_MS);
       const events = windows.events();
       const drops = of(events, "drop");
-      const gone = of(events, "gone");
+      const went = wentAt(events);
       return [
         how === "Stop" && result.status !== 4 && `the helper exited ${result.status}, not 4: ${result.stderr}`,
         how === "Stop" && !/stopped from its pill.*the file drag had happened/.test(result.stderr) && `its error doesn't say the drag had happened: ${result.stderr}`,
         how === "SIGTERM" && result.status !== "SIGTERM" && `the helper ended ${result.status}, not by SIGTERM: ${result.stderr}`,
         drops.length !== 1 && `the target got ${drops.length} drops, not 1`,
-        !gone.length ? "the session's window never went"
-          : gone[0].at < result.endedAt && `the helper ended ${Math.round(result.endedAt - gone[0].at)} ms after the session's window had gone, not at once`
-            + ` (the drop was ${drops.length ? Math.round(gone[0].at - drops[0].at) : "?"} ms before the window went)`,
+        went === undefined ? "the session's window never went"
+          : went < result.endedAt && `the helper ended ${Math.round(result.endedAt - went)} ms after the session's window had gone, not at once`
+            + ` (the drop was ${drops.length ? Math.round(went - drops[0].at) : "?"} ms before the window went)`,
       ].filter(Boolean);
     },
   })),

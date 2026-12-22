@@ -11,7 +11,9 @@
 // {"type": "down" | "drag" | "up" | "session" | "shown" | "entered" | "drop" | "ended" | "gone",
 // "at"}, when it came, in ms, with the path dropped for "drop" and the session's operation for
 // "ended" (0 when it was cancelled). "shown" and "gone" are when the session's window, the app's
-// window at the dragging layer, came on screen and went. With --no-session the source starts no session. With --hold-modifiers it holds
+// window at the dragging layer, came on screen and went, each time it did: the window server
+// leaves the window out for a moment as the session starts to slide its image back, so a "gone"
+// can be followed by a "shown". With --no-session the source starts no session. With --hold-modifiers it holds
 // Control, Option and Command down from the session's start, as a person who has just pressed
 // harness-computer-use's stop key may, until the session has ended, and prints {"held": true}.
 // With --session-late the source holds its main thread <ms> before it starts the session, as a
@@ -67,8 +69,8 @@ func sessionWindowShown() -> Bool {
     return list.contains { ($0[kCGWindowLayer as String] as? Int) == layer && ($0[kCGWindowOwnerPID as String] as? Int) == Int(getpid()) }
 }
 
-// Reports the session's window coming on screen and going, looking every 10 ms off the main
-// thread, which the session's own tracking may hold.
+// Reports the session's window coming on screen and going, each time it does, looking every
+// 10 ms off the main thread, which the session's own tracking may hold.
 func watchSessionWindow() {
     DispatchQueue.global().async {
         var shown = false
@@ -78,7 +80,6 @@ func watchSessionWindow() {
             if now != shown {
                 shown = now
                 event(now ? "shown" : "gone")
-                if !now { return }
             }
             usleep(10_000)
         }
