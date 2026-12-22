@@ -21,6 +21,9 @@ const CODES = { type: "aufx", subtype: "Menu", manufacturer: "Hrns" };
 const BUNDLE_ID = "local.ableton-live-test-harness.menu-plugin";
 const BUNDLE = "Harness Menu Plugin.component";
 const EXECUTABLE = "menu-plugin";
+// The name the bundle is copied under, beside its place, before it is renamed into it. It
+// doesn't end as a component's does, so nothing loads it.
+const INSTALLING = `${BUNDLE}.installing`;
 // The name menu-plugin.c gives its factory function.
 const FACTORY = "MenuPluginFactory";
 const COMPONENTS = path.join(os.homedir(), "Library", "Audio", "Plug-Ins", "Components");
@@ -109,28 +112,41 @@ async function build(folder) {
 }
 
 // Builds the plug-in and puts it in `components`, the user's Components folder, and resolves
-// with the installed bundle's path. A bundle of this plug-in already there, as a run that was
-// killed leaves one, is replaced. Anything else at that path is refused and left as it is.
+// with the installed bundle's path. The bundle is copied there under another name
+// (INSTALLING) and renamed into its place, so that a copy cut short leaves what was there. A
+// bundle of this plug-in already there, as a run that was killed leaves one, is replaced, and
+// so is the half copy of a run killed during its install. Anything else at the bundle's path
+// is refused and left as it is: before the build, which takes a while, and again just before
+// the bundle there is deleted.
 async function install({ components = COMPONENTS, make = build } = {}) {
   const bundle = path.join(components, BUNDLE);
-  if (fs.existsSync(bundle) && !isMenuPlugin(bundle)) {
-    throw new MenuPluginError(`${bundle} isn't the harness's ${NAME}, so it is left as it is and nothing is installed`);
-  }
+  const copy = path.join(components, INSTALLING);
+  const refuseAnother = () => {
+    if (fs.existsSync(bundle) && !isMenuPlugin(bundle)) {
+      throw new MenuPluginError(`${bundle} isn't the harness's ${NAME}, so it is left as it is and nothing is installed`);
+    }
+  };
+  refuseAnother();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "menu-plugin-"));
   try {
     const built = await make(folder);
-    fs.rmSync(bundle, { recursive: true, force: true });
     fs.mkdirSync(components, { recursive: true });
-    fs.cpSync(built, bundle, { recursive: true });
+    fs.rmSync(copy, { recursive: true, force: true });
+    fs.cpSync(built, copy, { recursive: true });
+    refuseAnother();
+    fs.rmSync(bundle, { recursive: true, force: true });
+    fs.renameSync(copy, bundle);
   } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
     fs.rmSync(folder, { recursive: true, force: true });
   }
   return bundle;
 }
 
-// Deletes the installed plug-in from `components`, and says whether one was there. Anything
-// else at its path is left.
+// Deletes the installed plug-in from `components`, with the half copy an install may have
+// left beside it, and says whether the plug-in was there. Anything else at its path is left.
 function remove({ components = COMPONENTS } = {}) {
+  fs.rmSync(path.join(components, INSTALLING), { recursive: true, force: true });
   const bundle = path.join(components, BUNDLE);
   if (!isMenuPlugin(bundle)) return false;
   fs.rmSync(bundle, { recursive: true, force: true });

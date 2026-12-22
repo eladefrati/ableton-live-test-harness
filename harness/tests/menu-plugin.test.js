@@ -65,6 +65,48 @@ test("an install whose build fails leaves the bundle an earlier run left, and no
   assert.equal(fs.existsSync(folder), false);
 });
 
+test("an install whose copy is cut short leaves the bundle an earlier run left, and nothing else in the Components folder", async (t) => {
+  const components = componentsFolder(t);
+  await install({ components, make: builds("left") });
+  // A file the copy can't read ends it part of the way through the bundle.
+  const unreadable = async (folder) => {
+    const bundle = await builds("new")(folder);
+    fs.mkdirSync(path.join(bundle, "Contents", "MacOS"));
+    fs.writeFileSync(path.join(bundle, "Contents", "MacOS", "binary"), "code", { mode: 0o000 });
+    return bundle;
+  };
+  await assert.rejects(install({ components, make: unreadable }), /EACCES/);
+  assert.equal(markOf(components), "left");
+  assert.deepEqual(fs.readdirSync(components), [BUNDLE]);
+});
+
+test("install refuses a bundle put at its path during the build that isn't the plug-in's, leaving it", async (t) => {
+  const components = componentsFolder(t);
+  const other = path.join(components, BUNDLE, "Contents");
+  const meanwhile = async (folder) => {
+    fs.mkdirSync(other, { recursive: true });
+    fs.writeFileSync(path.join(other, "Info.plist"), infoPlist().replace(BUNDLE_ID, "com.example.other"));
+    return builds("new")(folder);
+  };
+  await assert.rejects(install({ components, make: meanwhile }), /isn't the harness's Menu Plugin, so it is left as it is and nothing is installed$/);
+  assert.ok(fs.readFileSync(path.join(other, "Info.plist"), "utf8").includes("com.example.other"));
+  assert.deepEqual(fs.readdirSync(components), [BUNDLE]);
+});
+
+test("install and remove each delete the half copy that a run killed during its install left", async (t) => {
+  const components = componentsFolder(t);
+  const half = path.join(components, `${BUNDLE}.installing`);
+  fs.mkdirSync(path.join(half, "Contents"), { recursive: true });
+  await install({ components, make: builds("new") });
+  assert.deepEqual(fs.readdirSync(components), [BUNDLE]);
+  fs.mkdirSync(path.join(half, "Contents"), { recursive: true });
+  assert.equal(remove({ components }), true);
+  assert.deepEqual(fs.readdirSync(components), []);
+  fs.mkdirSync(path.join(half, "Contents"), { recursive: true });
+  assert.equal(remove({ components }), false);
+  assert.deepEqual(fs.readdirSync(components), []);
+});
+
 test("remove deletes the installed plug-in and says so, and leaves anything else at its path", async (t) => {
   const components = componentsFolder(t);
   assert.equal(remove({ components }), false);
