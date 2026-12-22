@@ -21,9 +21,8 @@
 # run-log.js) are excluded too, and those of <repo> moved back to this Mac after the command,
 # and so are the stills and
 # videos taken there without a path (harness/captures.js), from the remote's captures folder
-# to this Mac's. There is no lock. Two runs
-# at once can replace files under a running check, so the rule in harness/README.md on who
-# holds the remote's Live is the guard.
+# to this Mac's. One run at a time: a run that finds another one going, or a stopped one's
+# command, copies and runs nothing, names it, and exits with 75.
 #
 #   harness/remote.sh ableton-live-test-harness node harness/doctor.js
 #   harness/remote.sh <repo> node tests/live/<check>.js --tempo 97
@@ -102,8 +101,46 @@ sync() {
     "$root/$1/" "$host:$remote_root/$1/"
 }
 
+# The words of the command, each quoted so it reaches the remote's shell intact. The exit keeps
+# that shell until the command ends, as lockf gives 70 for a command that a signal ended, and the
+# shell 128 and the signal's number.
+remote_command="${(j: :)${(q)@}}; exit \$?"
+
+# One run at a time, as a second one's sync would replace files under the first one's command.
+# lockf on the remote holds two files of lock_folder (from the remote's home), and the kernel
+# frees a file when the lockf holding it ends, however it ends, so no run leaves a lock behind.
+# run.lock is held from before the first sync until this script ends, by an ssh session that
+# ends when its stdin, to_lock, closes. The command goes on when this script or its ssh is
+# stopped, so it holds command.lock itself. The file "holder" says whose run it is.
+lock_folder='Library/Application Support/ableton-live-test-harness'
+run_name="$repo: ${(j: :)${(q-)@}} (process $$ on ${(%):-%m}, since $(date '+%Y-%m-%d %H:%M:%S %Z'))"
 # rsync makes the repo's folder but not its parent.
-ssh "$host" mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}}
+hold="lockf -k -s -t 0 command.lock true || exit 75
+print -r -- ${(q)run_name} > holder
+cd && mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print held && cat > /dev/null"
+coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat holder; }"
+lock_ssh=$!
+exec {to_lock}>&p
+answer= holder=
+read -r -p answer || true
+if [[ $answer == busy ]]; then
+  read -r -p holder || true
+  print -u2 "remote.sh: another run has $host: $holder"
+  print -u2 "remote.sh: nothing was copied or run; try again once that run's command has ended"
+  exit 75
+elif [[ $answer != held ]]; then
+  # The session ended without the lock, having said why on stderr.
+  wait $lock_ssh
+  exit 1
+fi
+# Waits for the session to end, so that a run right after this one finds the lock free.
+release_lock() {
+  exec {to_lock}>&-
+  coproc :
+  wait $lock_ssh || true
+}
+trap release_lock EXIT
+
 sync $harness
 [[ $repo == $harness ]] || sync $repo
 if [[ -n $main ]]; then
@@ -120,9 +157,8 @@ remote_path='export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
 # Checks find the harness through LIVE_HARNESS, falling back to a fixed path.
 remote_env="$remote_path; export LIVE_HARNESS=\$HOME/${(q)remote_root}/${(q)harness}/harness"
 
-# The command is passed as words; quote each so it reaches the remote shell intact.
 run_status=0
-ssh "$host" "$remote_env; cd ~/${(q)remote_root}/${(q)repo} && ${(j: :)${(q)@}}" || run_status=$?
+ssh "$host" "$remote_env; cd ~/${(q)remote_root}/${(q)repo} && lockf -k -t 0 ~/${(q)lock_folder}/command.lock /bin/zsh -c ${(q)remote_command}" || run_status=$?
 
 # Move the run's logs here, after a failed run too, if the remote has any. Logs that can't be
 # moved stay on the remote, where the sync leaves them alone, and come back after the next run.

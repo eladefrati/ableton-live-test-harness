@@ -9,8 +9,6 @@ dropped.
   are the first users. Build it when a project needs one.
 - **VST3 plug-ins.** `harness/plugin.js` handles Audio Unit effects only and refuses VST3, because
   reading a VST3 plug-in's parameter IDs needs a VST3 host.
-- **A lock for `harness/remote.sh`.** Two runs at once can replace files under a running check. The
-  rule in `harness/README.md` on who holds the remote's Live is the only guard.
 - **A check on a set with a group track.** No harness check runs on one, and the harness
   can't make one, so what `harness/doctor.js` and `recordArrangement()` read from a group track
   (`arm`, `playing_slot_index`) is untested. AbletonOSC answers nil for a property that doesn't apply, but that is

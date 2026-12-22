@@ -8,17 +8,19 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 
 const HOST = "stand-in";
 
 // ssh <host> <words...>: runs the words in the remote's home, as ssh runs them in a shell
-// there. rsync: a "<host>:<path>" argument becomes that path in the remote's home. Each fails
-// as a dropped connection does when its words hold SSH_FAILS or RSYNC_FAILS.
+// there, with only stdin, stdout and stderr, as ssh closes any other open file. rsync: a
+// "<host>:<path>" argument becomes that path in the remote's home. Each fails as a dropped
+// connection does when its words hold SSH_FAILS or RSYNC_FAILS.
 const SSH = `#!/bin/zsh
 shift
 if [[ -n $SSH_FAILS && "$*" == *$SSH_FAILS* ]]; then print -u2 "Connection closed by stand-in"; exit 255; fi
-cd "$THERE" && HOME="$THERE" TMPDIR="$THERE_TMP" exec zsh -c "$*"
+cd "$THERE" && HOME="$THERE" TMPDIR="$THERE_TMP" exec \\
+  perl -MPOSIX -e 'POSIX::close($_) for 3..63; exec @ARGV' zsh -c "$*"
 `;
 const RSYNC = `#!/bin/zsh
 if [[ -n $RSYNC_FAILS && "$*" == *$RSYNC_FAILS* ]]; then print -u2 "rsync: connection unexpectedly closed"; exit 12; fi
@@ -62,6 +64,10 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
   const repo = (...parts) => fs.mkdirSync(path.join(at(...clone), "..", ...parts, ".git"), { recursive: true });
   repo(clone[clone.length - 1]);
   fs.mkdirSync(at("there"));
+  const environment = (env) => ({
+    ...process.env, HOME: at("here"), TMPDIR: `${at("here-tmp")}/`, LIVE_REMOTE: HOST,
+    PATH: `${BIN}:${process.env.PATH}`, THERE: at("there"), THERE_TMP: `${at("there-tmp")}/`, ...env,
+  });
   return {
     at, write, repo,
     hereCaptures: at("here-tmp", "ableton-harness-captures"),
@@ -70,16 +76,23 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
     runWith: (env, ...words) => spawnSync("zsh", [remoteSh, ...words], {
       encoding: "utf8",
       timeout: RUN_MS,
-      env: {
-        ...process.env, HOME: at("here"), TMPDIR: `${at("here-tmp")}/`, LIVE_REMOTE: HOST,
-        PATH: `${BIN}:${process.env.PATH}`, THERE: at("there"), THERE_TMP: `${at("there-tmp")}/`, ...env,
-      },
+      env: environment(env),
     }),
+    // remote.sh started with `words` and left running: its process, and its end as `ended`.
+    start: (...words) => {
+      const child = spawn("zsh", [remoteSh, ...words], { stdio: ["ignore", "ignore", "pipe"], timeout: RUN_MS, env: environment({}) });
+      let stderr = "";
+      child.stderr.on("data", (text) => { stderr += text; });
+      return { child, ended: new Promise((resolve) => child.on("exit", (status) => resolve({ status, stderr }))) };
+    },
+    // Whether a lock of remote.sh's on the remote is free.
+    free: (lock) => spawnSync("lockf", ["-k", "-s", "-t", "0", at("there", ...LOCKS, lock), "true"]).status === 0,
   };
 }
 
 // A run takes about a second; one that hangs is ended, and its test fails, after this.
 const RUN_MS = 60000;
+const LOCKS = ["Library", "Application Support", "ableton-live-test-harness"];
 const run = (mac, ...words) => mac.runWith({}, ...words);
 
 const read = (file) => fs.readFileSync(file, "utf8");
@@ -179,6 +192,12 @@ test("remote.sh refuses a folder that holds a git repo or a worktree without bei
   }
   assert.deepEqual(fs.readdirSync(mac.at("there", "dev")), ["keep.txt"]);
   assert.ok(!fs.existsSync(mac.at("there", "ran.txt")));
+});
+
+test("remote.sh exits with the shell's status for a command that a signal ends", (t) => {
+  const mac = macs(t);
+  const ran = run(mac, "ableton-live-test-harness", "sh", "-c", "kill -KILL $$");
+  assert.equal(ran.status, 128 + 9, ran.stderr);
 });
 
 // A real git repo beside the clone with one commit, and a worktree of it at `worktree` (path
@@ -317,4 +336,86 @@ test("remote.sh names each capture it brought back when it couldn't bring back a
   assert.match(ran.stderr, /could not bring the remote's captures back from stand-in, or not all of them/);
   assert.ok(fs.existsSync(locked), "left there");
   assert.ok(!fs.existsSync(path.join(mac.hereCaptures, "locked.png")));
+});
+
+async function until(what, holds) {
+  for (const end = Date.now() + RUN_MS; !holds(); await new Promise((resolve) => setTimeout(resolve, 20))) {
+    assert.ok(Date.now() < end, `timed out waiting until ${what}`);
+  }
+}
+
+// A run whose command has started on the remote and goes on until finish() is called, then
+// copies file.txt to ran.txt in the repo there.
+async function runningCheck(t, mac, repo) {
+  const started = mac.at("there", "started");
+  const finish = () => mac.write(mac.at("there", "finish"), "");
+  t.after(finish);
+  const { child, ended } = mac.start(repo, "sh", "-c",
+    `touch '${started}'; while [ ! -e '${mac.at("there", "finish")}' ]; do sleep 0.05; done; cat file.txt > ran.txt`);
+  await until("the command runs", () => fs.existsSync(started));
+  return { child, ended, finish };
+}
+
+test("remote.sh run while another run's command goes on copies and runs nothing, names that run, and runs once it has ended", async (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  mac.repo("other");
+  const file = ["dev", "project", "file.txt"];
+  mac.write(mac.at("here", ...file), "first");
+  const check = await runningCheck(t, mac, "project");
+  mac.write(mac.at("here", ...file), "second");
+  // Another repo's run too, as it copies the harness, which the first one's command uses.
+  for (const repo of ["project", "other"]) {
+    const second = run(mac, repo, "touch", "second.txt");
+    assert.equal(second.status, 75, `${repo}: ${second.stderr}`);
+    assert.match(second.stderr, new RegExp(`^remote\\.sh: another run has stand-in: project: sh -c .*\\(process ${check.child.pid} on .+, since \\d{4}-`), repo);
+    assert.equal(read(mac.at("there", ...file)), "first", repo);
+    assert.ok(!fs.existsSync(mac.at("there", "dev", repo, "second.txt")), repo);
+  }
+  check.finish();
+  const first = await check.ended;
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(read(mac.at("there", "dev", "project", "ran.txt")), "first");
+  const third = run(mac, "project", "true");
+  assert.equal(third.status, 0, third.stderr);
+  assert.equal(read(mac.at("there", ...file)), "second");
+});
+
+test("remote.sh killed while its command goes on keeps other runs out until the command ends, and not after", async (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  mac.write(mac.at("here", "dev", "project", "file.txt"), "here");
+  const check = await runningCheck(t, mac, "project");
+  check.child.kill("SIGKILL");
+  await check.ended;
+  await until("the killed run's own lock is free", () => mac.free("run.lock"));
+  const second = run(mac, "project", "true");
+  assert.equal(second.status, 75, second.stderr);
+  assert.match(second.stderr, /^remote\.sh: another run has stand-in: project: sh -c /);
+  check.finish();
+  await until("the command's lock is free", () => mac.free("command.lock"));
+  assert.equal(read(mac.at("there", "dev", "project", "ran.txt")), "here");
+  const third = run(mac, "project", "true");
+  assert.equal(third.status, 0, third.stderr);
+});
+
+test("remote.sh isn't kept out by a process an earlier run's command left behind", (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const first = run(mac, "project", "sh", "-c", "sleep 60 > /dev/null 2>&1 < /dev/null & echo $! > ~/left-behind");
+  assert.equal(first.status, 0, first.stderr);
+  const leftBehind = Number(read(mac.at("there", "left-behind")));
+  t.after(() => process.kill(leftBehind));
+  const second = run(mac, "project", "true");
+  assert.equal(second.status, 0, second.stderr);
+  process.kill(leftBehind, 0);
+});
+
+test("remote.sh that can't reach the remote exits with ssh's status, and copies and runs nothing", (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const ran = mac.runWith({ SSH_FAILS: "run.lock" }, "project", "touch", "ran.txt");
+  assert.equal(ran.status, 255, ran.stderr);
+  assert.match(ran.stderr, /^Connection closed by stand-in/);
+  assert.deepEqual(fs.readdirSync(mac.at("there")), []);
 });
