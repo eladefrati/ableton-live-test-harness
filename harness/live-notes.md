@@ -547,11 +547,12 @@ JUCE says the mouse was dragged (ADR-0025).
 - `remote.sh` refuses to start (exit 75) while another run of it, or a stopped one's command,
   goes on at the remote, and names that run. The remote's `lockf` holds the lock, so the kernel
   frees it when its holder ends. After Ctrl-C, or a SIGTERM to `remote.sh` alone, the next run
-  was refused until the command had ended. After a SIGKILL to a whole run before its command
-  started, the next run went ahead at once. A run frozen on this Mac (SIGSTOP) kept its lock.
-  One cut off by a lost network or power should keep it until TCP keepalive ends the session
-  (7200 s, then 8 probes 75 s apart by `sysctl`), which wasn't waited for (macOS 26, an Apple
-  silicon Mac to an Intel one).
+  was refused until the command had ended. With a login slowed by 5 s, `remote.sh` was killed
+  while its command's `ssh` connected and another run began: the first command then didn't
+  start. After a SIGKILL to a whole run before its command started, the next run went ahead at
+  once. A run frozen on this Mac (SIGSTOP) kept its lock. One cut off by a lost network or power
+  should keep it until TCP keepalive ends the session (7200 s, then 8 probes 75 s apart by
+  `sysctl`), which wasn't waited for (macOS 26, an Apple silicon Mac to an Intel one).
 - `screencapture` refuses a file name that starts with a dot ("cannot write file to intended
   destination") and still exits 0. It does write a file inside a hidden folder. It also
   exits 0, saying the same on stderr, when the file's folder doesn't exist or can't be

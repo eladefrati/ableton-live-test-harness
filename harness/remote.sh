@@ -160,23 +160,21 @@ sync() {
     "$root/$1/" "$host:$remote_root/$1/"
 }
 
-# The words of the command, each quoted so it reaches the remote's shell intact. The exit keeps
-# that shell until the command ends, as lockf gives 70 for a command that a signal ended, and the
-# shell 128 and the signal's number. That shell runs with -f, as reading ~/.zshenv again could
-# undo the PATH of remote_env.
-remote_command="${(j: :)${(q)@}}; exit \$?"
-
 # One run at a time, as a second one's sync would replace files under the first one's command.
 # lockf on the remote holds two files of lock_folder (from the remote's home), and the kernel
 # frees a file when the lockf holding it ends, however it ends, so no run leaves a lock behind.
 # run.lock is held from before the first sync until this script ends, by an ssh session that
 # ends when its stdin, to_lock, closes. The command goes on when this script or its ssh is
-# stopped, so it holds command.lock itself. The file "holder" says whose run it is.
+# stopped, so it holds command.lock itself. The files "run" and "command" name the run that holds
+# each, or held it last. A command starts only while "run" still names its own run: its script can
+# have been killed while its ssh connected, and another run have begun. That run writes "run"
+# before it looks at command.lock, and a command takes command.lock before it reads "run", so
+# one of the two sees the other and gives way.
 lock_folder='Library/Application Support/ableton-live-test-harness'
 run_name="$repo: ${(j: :)${(q-)@}} (process $$ on ${(%):-%m}, since $(date '+%Y-%m-%d %H:%M:%S %Z'))"
 # rsync makes the repo's folder but not its parent.
-hold="lockf -k -s -t 0 command.lock true || exit 75
-print -r -- ${(q)run_name} > holder
+hold="print -r -- ${(q)run_name} > run
+lockf -k -s -t 0 command.lock true || { print busy; cat command; exit 0; }
 $(functions is_repo folder_problem outside_git_problem)
 cd || exit
 for folder in ${(q)harness}:1 ${(q)repo}:$in_git; do
@@ -184,7 +182,7 @@ for folder in ${(q)harness}:1 ${(q)repo}:$in_git; do
   if [[ -n \$problem ]]; then print refused; print -r -- \"\$problem\"; exit 0; fi
 done
 mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print held && cat > /dev/null"
-coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -f -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat holder; }"
+coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -f -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat run; }"
 lock_ssh=$!
 exec {to_lock}>&p
 answer= holder=
@@ -228,6 +226,13 @@ remote_path='export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
 # Checks find the harness through LIVE_HARNESS, falling back to a fixed path.
 remote_env="$remote_path; export LIVE_HARNESS=\$HOME/${(q)remote_root}/${(q)harness}/harness"
 
+# The words of the command, each quoted so it reaches the remote's shell intact. The exit keeps
+# that shell until the command ends, as lockf gives 70 for a command that a signal ended, and the
+# shell 128 and the signal's number. That shell runs with -f, as reading ~/.zshenv again could
+# undo the PATH of remote_env.
+remote_command="[[ \"\$(<~/${(q)lock_folder}/run)\" == ${(q)run_name} ]] || { print -u2 'remote.sh: another run has begun since; the command was not run'; exit 75; }
+print -r -- ${(q)run_name} > ~/${(q)lock_folder}/command
+${(j: :)${(q)@}}; exit \$?"
 run_status=0
 ssh "$host" "$remote_env; cd ~/${(q)remote_root}/${(q)repo} && lockf -k -t 0 ~/${(q)lock_folder}/command.lock /bin/zsh -f -c ${(q)remote_command}" || run_status=$?
 

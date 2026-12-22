@@ -13,14 +13,20 @@ const { spawn, spawnSync } = require("node:child_process");
 const HOST = "stand-in";
 
 // ssh <host> <words...>: runs the words in the remote's home, as ssh runs them in a shell
-// there, with only stdin, stdout and stderr, as ssh closes any other open file. rsync: a
+// there, with only stdin, stdout and stderr, as ssh closes any other open file. With LOGIN set,
+// the command's session makes the file LOGIN.waiting and goes on once LOGIN exists, as a slow
+// login does. rsync: a
 // "<host>:<path>" argument becomes that path in the remote's home. Each fails as a dropped
 // connection does when its words hold SSH_FAILS or RSYNC_FAILS.
 const SSH = `#!/bin/zsh
 shift
 if [[ -n $SSH_FAILS && "$*" == *$SSH_FAILS* ]]; then print -u2 "Connection closed by stand-in"; exit 255; fi
 cd "$THERE" && HOME="$THERE" TMPDIR="$THERE_TMP" exec \\
-  perl -MPOSIX -e 'POSIX::close($_) for 3..63; exec @ARGV' zsh -c "$*"
+  perl -MPOSIX -e 'POSIX::close($_) for 3..63;
+    if ($ENV{LOGIN} && $ARGV[2] =~ /LIVE_HARNESS/) {
+      open(my $f, ">", "$ENV{LOGIN}.waiting"); close $f; select(undef, undef, undef, 0.02) until -e $ENV{LOGIN};
+    }
+    exec @ARGV' zsh -c "$*"
 `;
 const RSYNC = `#!/bin/zsh
 if [[ -n $RSYNC_FAILS && "$*" == *$RSYNC_FAILS* ]]; then print -u2 "rsync: connection unexpectedly closed"; exit 12; fi
@@ -78,12 +84,14 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
       timeout: RUN_MS,
       env: environment(env),
     }),
-    // remote.sh started with `words` and left running: its process, and its end as `ended`.
-    start: (...words) => {
-      const child = spawn("zsh", [remoteSh, ...words], { stdio: ["ignore", "ignore", "pipe"], timeout: RUN_MS, env: environment({}) });
+    // remote.sh started with `words`, and `env` added to its environment, and left running: its
+    // process, its end as `ended`, and as `closed` the end of all it started, with what they wrote.
+    startWith: (env, ...words) => {
+      const child = spawn("zsh", [remoteSh, ...words], { stdio: ["ignore", "ignore", "pipe"], timeout: RUN_MS, env: environment(env) });
       let stderr = "";
       child.stderr.on("data", (text) => { stderr += text; });
-      return { child, ended: new Promise((resolve) => child.on("exit", (status) => resolve({ status, stderr }))) };
+      const at = (event) => new Promise((resolve) => child.on(event, (status) => resolve({ status, stderr })));
+      return { child, ended: at("exit"), closed: at("close") };
     },
     // Whether a lock of remote.sh's on the remote is free.
     free: (lock) => spawnSync("lockf", ["-k", "-s", "-t", "0", at("there", ...LOCKS, lock), "true"]).status === 0,
@@ -458,7 +466,7 @@ async function runningCheck(t, mac, repo) {
   const started = mac.at("there", "started");
   const finish = () => mac.write(mac.at("there", "finish"), "");
   t.after(finish);
-  const { child, ended } = mac.start(repo, "sh", "-c",
+  const { child, ended } = mac.startWith({}, repo, "sh", "-c",
     `touch '${started}'; while [ ! -e '${mac.at("there", "finish")}' ]; do sleep 0.05; done; cat file.txt > ran.txt`);
   await until("the command runs", () => fs.existsSync(started));
   return { child, ended, finish };
@@ -515,6 +523,30 @@ test("remote.sh killed while its command goes on keeps other runs out until the 
   assert.equal(read(mac.at("there", "dev", "project", "ran.txt")), "here");
   const third = run(mac, "project", "true");
   assert.equal(third.status, 0, third.stderr);
+});
+
+test("remote.sh killed while its command's ssh connects doesn't run the command once another run has begun", async (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  // Two runs, each stopped just before its command by a login that waits.
+  const connecting = async (name) => {
+    const login = mac.at(`login-${name}`);
+    t.after(() => mac.write(login, ""));
+    const started = mac.startWith({ LOGIN: login }, "project", "touch", mac.at("there", name));
+    await until(`the ${name} run's command connects`, () => fs.existsSync(`${login}.waiting`));
+    return { ...started, connect: () => mac.write(login, "") };
+  };
+  const first = await connecting("first");
+  first.child.kill("SIGKILL");
+  await until("the first run's lock is free", () => mac.free("run.lock"));
+  const second = await connecting("second");
+  first.connect();
+  assert.match((await first.closed).stderr, /another run has begun since; the command was not run/);
+  assert.ok(!fs.existsSync(mac.at("there", "first")), "the first command");
+  second.connect();
+  const ended = await second.ended;
+  assert.equal(ended.status, 0, ended.stderr);
+  assert.ok(fs.existsSync(mac.at("there", "second")), "the second command");
 });
 
 test("remote.sh isn't kept out by a process an earlier run's command left behind", (t) => {
