@@ -61,7 +61,10 @@
 //     and release carry the click count asked, also where macOS would give a person's press
 //     the other: 1 at 40 ms on the point, 2 at 1500 ms. One whose offset is over 20 points is
 //     refused before the pointer moves. Stop at its first click lets that click complete, with
-//     no second, and the helper exits 4, saying the first click had happened.
+//     no second, and the helper exits 4, saying the first click had happened. SIGTERM at its
+//     second press lets that click complete, and the helper dies by the signal within one and
+//     a half waits after a button-up (150 ms) of the second button-up reaching the window:
+//     one wait after it, not a second for the first release.
 //   - A Shift-click reaches the window with Shift on its button events, and held as each
 //     arrives. Stop while it holds the button lets the click complete with Shift, and the
 //     helper ends as stopped, saying that the click had happened. A Shift-click stopped
@@ -576,6 +579,17 @@ const CASES = [
     upAfterStopMs: CLICK_HOLD_MS / 2,
     events: (x, y) => doubleEvents(x, y, 0, 0, 2).slice(0, 2),
   },
+  // The first release, posted with no wait after it, has had its wait by the time the second
+  // click's button comes up, so the helper owes only that button-up's.
+  {
+    name: "SIGTERM at a timed double-click's second press: that click completes, then the helper dies by the signal one button-up's wait later, not two",
+    target: RECT,
+    signalAtSecondDown: "SIGTERM",
+    command: timedDouble(GAP_MS, 0, 0, 2),
+    status: "SIGTERM",
+    endWithinUpMs: ONE_RELEASE_WAIT_MS,
+    events: (x, y) => doubleEvents(x, y, 0, 0, 2),
+  },
   {
     name: "a Shift-click reaches the target with Shift on its button events and held as each arrives",
     target: RECT,
@@ -1070,7 +1084,8 @@ const alive = (pid) => {
 };
 
 // Starts the target and resolves once its window is on screen: { window, x, y, w, h, froze,
-// end }. `froze` resolves with the process the target says it has frozen, once it says so.
+// secondDown, end }. `froze` resolves with the process the target says it has frozen, once it
+// says so. `secondDown` resolves when it says a button went down for the second time.
 // `end` stops it and resolves with the lines it printed after that first one.
 async function showTarget(binary, options) {
   const child = spawn(binary, options.map(String), { stdio: ["ignore", "pipe", "inherit"] });
@@ -1078,12 +1093,15 @@ async function showTarget(binary, options) {
   const ended = new Promise((resolve) => child.on("close", resolve));
   let frozen;
   const froze = new Promise((resolve) => { frozen = resolve; });
+  let [pressedAgain, downs] = [null, 0];
+  const secondDown = new Promise((resolve) => { pressedAgain = resolve; });
   await new Promise((resolve, reject) => {
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
       const said = JSON.parse(line);
       lines.push(said);
       resolve();
       if ("frozen" in said) frozen(said.frozen);
+      if (said.type === "down" && (downs += 1) === 2) pressedAgain();
     });
     child.on("error", reject);
     ended.then(() => reject(new Error("The target ended before its window showed")));
@@ -1093,7 +1111,7 @@ async function showTarget(binary, options) {
     await ended;
     return lines.slice(1);
   };
-  return { ...lines[0], froze, end };
+  return { ...lines[0], froze, secondDown, end };
 }
 
 // A run of the check's own, which starts the helper as a run does, with the token named in
@@ -1662,6 +1680,9 @@ async function failures(test, binaries) {
         try { process.kill(pid, "SIGCONT"); } catch { /* it has ended */ }
       }
     });
+    // An ending signal for the helper as its second press reaches the target. A helper that
+    // has ended by then can't be signalled, and its status fails the case.
+    if (test.signalAtSecondDown) target.secondDown.then(() => run.signalHelper(test.signalAtSecondDown)).catch(() => {});
     if (test.banner) {
       await tools.run("osascript", ["-e", `display notification "${path.basename(__filename)}" with title "harness-computer-use"`]);
       await sleep(BANNER_WAIT_MS);

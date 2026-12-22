@@ -184,7 +184,12 @@ were measured on an Intel Mac, unless an entry says otherwise.
   didn't decide it (the same Live, Mac and display). A window of
   the check's own received the second press 1.5 points from the first on a display at 2x,
   where that is 3 pixels; at 1x it is not measured. It received the click count posted, 1 at
-  40 ms and 2 at 1500 ms, not the one macOS gives a person's press then.
+  40 ms and 2 at 1500 ms, not the one macOS gives a person's press then. The helper posts
+  the first release with no wait after it, as a drag after a click's, and a helper ended
+  before the second press ends no sooner than 100 ms after that release. Once the second
+  click's button is down, it ends 100 ms after that click's button-up, with no second wait
+  for the first release: ended by SIGTERM at the second press, it died 87 to 105 ms after
+  the second button-up reached a window of the check's own, in 22 runs (macOS 26.7.3, Intel).
 - `device-ui.swift` holds `SIGINT`, `SIGQUIT`, `SIGTERM`, and `SIGHUP` back while the button
   is down. It posts the button up where the pointer is, then dies by that signal. After
   `SIGQUIT` it exits with status 131 instead, as macOS writes a crash report for a process
