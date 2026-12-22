@@ -360,7 +360,8 @@ projects whose checks it runs beside it.
   `.unfinished` is a folder because `screencapture` refuses a file name that starts with a
   dot. A path the caller gives outside the folder is used as given, its folder made if it is
   missing, and nothing deletes it. A capture that fails deletes the folders made for it that
-  are still empty. A path inside the folder follows the folder's rules. A
+  are still empty. The error of one that fails in the captures folder names that folder, not
+  the hidden one. A path inside the folder follows the folder's rules. A
   capture of Live's window (`captureWindow`, `cli.js capture`) is written beside its file as
   `<name>-capturing-<random>.png` and renamed to it once whole. A run killed while it
   captures can leave that file there, and nothing deletes it outside the captures folder.

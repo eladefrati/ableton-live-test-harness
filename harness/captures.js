@@ -143,8 +143,9 @@ function startCapture(file, { name, ext, root = CAPTURES, now = new Date() } = {
 
 // Saves a capture as startCapture does, written by `write` at the path it is given, and then,
 // not before, so a capture made from another one there can read it, prunes the folder. One
-// that fails leaves nothing under a hidden name, and no empty folder made for it. Resolves with
-// { file, value }, its path and what `write` resolved with.
+// that fails leaves nothing under a hidden name, and no empty folder made for it, and its error
+// gives a path under the hidden folder as one in the folder itself. Resolves with { file, value },
+// its path and what `write` resolved with.
 async function saveCapture(file, options, write) {
   const capture = startCapture(file, options);
   let value;
@@ -154,6 +155,11 @@ async function saveCapture(file, options, write) {
     saved = capture.finish();
   } catch (error) {
     capture.abandon();
+    // Writers name the path they were given, and nothing is left there.
+    if (capture.writing !== capture.file) {
+      const hidden = path.dirname(capture.writing);
+      error.message = error.message.replaceAll(hidden + path.sep, path.dirname(hidden) + path.sep);
+    }
     throw error;
   }
   return { file: saved, value };

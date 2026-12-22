@@ -674,11 +674,12 @@ test("what a killed window capture wrote is never reported as a later capture of
   assert.equal(fs.existsSync(file), false);
 }));
 
-test("a capture of Live's window given no path that writes nothing throws DeviceUiError naming where it was writing, and leaves nothing in the captures folder", () => inTempFolder(async (root) => {
+test("a capture of Live's window given no path that writes nothing throws DeviceUiError naming the captures folder, not the hidden one in it, and leaves nothing in the captures folder", () => inTempFolder(async (root) => {
   const { captureWindow } = require("../device-ui.js");
   const { saveCapture } = require("../captures.js");
   const save = () => saveCapture(undefined, { name: "live-window", ext: ".png", root }, (to) => captureWindow(to, {}, captureSystem({ writes: false })));
-  await assert.rejects(save(), (error) => error instanceof DeviceUiError && error.message.includes(root));
+  await assert.rejects(save(), (error) => error instanceof DeviceUiError && error.message.includes(`${root}${path.sep}2`)
+    && !error.message.includes(".unfinished"));
   assert.deepEqual(fs.readdirSync(root), [".unfinished"]);
   assert.deepEqual(fs.readdirSync(path.join(root, ".unfinished")), []);
 }));

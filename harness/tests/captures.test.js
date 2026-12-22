@@ -69,6 +69,18 @@ test("a capture is written under a hidden name in the folder, and given its own 
   assert.ok(!fs.existsSync(writing));
 });
 
+test("a capture in the folder that fails names it in the folder in its error, not under its hidden name, and keeps the error's class", async (t) => {
+  const root = folder(t);
+  class WriterError extends Error {}
+  const now = new Date(2030, 0, 2, 3, 4, 5, 6);
+  const fails = (file) => saveCapture(file, { name: "live-window", ext: ".png", root, now }, async (at) => {
+    throw new WriterError(`Couldn't write ${at}, nor ${at.replace(".png", "-part.png")}`);
+  });
+  for (const [file, stem] of [[undefined, path.join(root, "2030-01-02T03-04-05-006-live-window")], [path.join(root, "mine.png"), path.join(root, "mine")]]) {
+    await assert.rejects(fails(file), (error) => error instanceof WriterError && error.message === `Couldn't write ${stem}.png, nor ${stem}-part.png`);
+  }
+});
+
 test("two captures given no file at the same moment, of the same thing, are both kept, each under a name of its own", async (t) => {
   const root = folder(t);
   const now = new Date(2030, 0, 2, 3, 4, 5, 6);
