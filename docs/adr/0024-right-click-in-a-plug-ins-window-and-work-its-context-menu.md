@@ -72,8 +72,8 @@ run fails stays open over a shared Live for whoever uses it next.
   (a JUCE `PopupMenu` with a parent component), isn't found: the call refuses with no menu,
   after the Escape that closes one that opened too late to be seen (ADR-0014 decision 4).
 - `harness/checks/editor-guards.js` runs the right-click through the cases of a click. No Mac
-  has a plug-in with a native context menu by default, so `contextMenu` is proven in Live only
-  with a plug-in brought for it.
+  has a plug-in with a native context menu by default, so `harness/checks/context-menu.js`
+  builds one, installs it for its run, and proves `contextMenu` in Live on it.
 - Not checked in Live: `close-menu` refusing with Live not frontmost, a menu read from the
   screen under harness-computer-use's border and pill, Escape after a right-click that opened
   no menu, and how long a hold takes on a Mac that isn't busy.

@@ -567,6 +567,21 @@ projects whose checks it runs beside it.
 
   The check takes the pointer, so it runs only on the click host, with Live open. It brings
   Live to the front, deletes its track at the end, and takes about 140 s.
+- `checks/context-menu.js`: checks the right-click in a plug-in's window and the context menu
+  it opens (ADR-0024), in Live, on a plug-in of its own, since no Mac has one whose editor
+  opens a native context menu. `checks/menu-plugin.js` builds it with `clang` and `swiftc`,
+  fetching nothing, from `checks/menu-plugin.c`, an Audio Unit effect written against the
+  component interface itself, and `checks/menu-plugin-view.swift`, its Cocoa editor, and
+  installs it in the user's Components folder. `auval -v` must validate it. Live lists a new
+  plug-in only after a start, so the check relaunches Live on the empty set, and refuses an
+  open set the harness didn't make. A right-click on the editor's left half opens a menu
+  whose rows set the parameter Pick. The plug-in counts the right-clicks it receives and the
+  menus it opens, and measures how long each menu was open, in parameters the check reads
+  over OSC. `press` with `{right: true}` must open the menu and leave it open. `contextMenu`
+  must set Pick to each row by its text, refuse a text no row reads, and with `hold` keep
+  the menu open for its time and pick nothing. At the end, after a failure too, the check
+  removes the plug-in and relaunches Live on the empty set, so that Live lists it no more.
+  It takes the pointer, so it runs only on the click host.
 - `checks/video-record.js [--out <folder>]`: checks `video.js` and its helper in Live. It
   plays Live, so that its window changes, and makes these videos:
 
@@ -646,6 +661,7 @@ node harness/checks/plugin-set.js <name>  # a plug-in's built set against Live's
 node harness/checks/save-reopen.js        # the save and reopen path (replaces the open set)
 node harness/checks/pointer-guards.js     # what the click helper posts and refuses (Live not needed; on the click host only)
 node harness/checks/editor-guards.js      # what the click helper refuses in a plug-in's editor, on AUDelay (on the click host only)
+node harness/checks/context-menu.js       # a right-click and its context menu in a plug-in's window, on a plug-in it builds (relaunches Live; on the click host only)
 node harness/checks/file-drag.js          # the click helper's file drag between two windows of its own (Live not needed; on the click host only)
 node harness/checks/video-record.js       # video recordings of Live, and their frames
 node harness/checks/midi-map.js           # MIDI and key mapping through the Harness port, on Auto Filter (on the click host)

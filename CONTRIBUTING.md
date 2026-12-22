@@ -31,6 +31,14 @@ Before a commit, run the checks for the files it changes:
   `harness/checks/file-drag-windows.swift`, also run `node harness/checks/file-drag.js` on the
   click host (Live isn't needed). Only this check makes a file drag and sees what Stop does to
   one (ADR-0025).
+- If it changes `harness/device-ui.swift`, `harness/device-ui.js`,
+  `harness/checks/context-menu.js`, `harness/checks/menu-plugin.js`,
+  `harness/checks/menu-plugin.c`, or `harness/checks/menu-plugin-view.swift`, also run
+  `node harness/checks/context-menu.js` on the click host. It relaunches Live, so the open set
+  must be one the harness made. The unit tests fake the helper and the menu, and
+  `editor-guards.js` right-clicks an editor that opens none. Only this check opens a context
+  menu in Live, on a plug-in it builds and installs for the run, picks a row and holds the menu
+  open (ADR-0024).
 - If it changes `harness/video.swift`, `harness/video.js`, `harness/captures.js`,
   `harness/checks/video-record.js`, `harness/checks/pointer-target.swift`,
   `harness/device-ui.js`, or `harness/macos.js`, also run `node harness/checks/video-record.js`
