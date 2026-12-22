@@ -92,6 +92,7 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
 
 // A run takes about a second; one that hangs is ended, and its test fails, after this.
 const RUN_MS = 60000;
+const bareRepo = (folder) => assert.equal(spawnSync("git", ["init", "-q", "--bare", folder]).status, 0);
 const LOCKS = ["Library", "Application Support", "ableton-live-test-harness"];
 const run = (mac, ...words) => mac.runWith({}, ...words);
 
@@ -197,10 +198,12 @@ test("remote.sh refuses a folder that holds a git repo or a worktree without bei
   mac.write(mac.at("here", "dev", "deep", "er", "folder", "file.txt"), "not a repo");
   mac.write(mac.at("here", "dev", "worktrees", "branch", ".git"), "gitdir: elsewhere\n");
   fs.symlinkSync("product", mac.at("here", "dev", "link"));
+  bareRepo(mac.at("here", "dev", "bare", "format.git"));
   mac.write(mac.at("there", "dev", "keep.txt"), "kept");
   for (const [folders, reason] of [
-    // Folders holding a repo one and two levels down, a worktree, and a repo through a link.
-    [["product", "a", "a/b", "worktrees", "link"], /^remote\.sh: .* holds a git repo/],
+    // Folders holding a repo one and two levels down, a worktree, a repo through a link, and a
+    // bare repo, and a bare repo itself.
+    [["product", "a", "a/b", "worktrees", "link", "bare", "bare/format.git"], /^remote\.sh: .* holds a git repo/],
     [["missing", "product/missing"], /^remote\.sh: no such folder/],
     // A repo and a folder too deep, and paths that name a parent of a repo, or a folder by
     // another path than its own.

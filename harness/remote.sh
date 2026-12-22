@@ -109,9 +109,10 @@ elif [[ ! -e $root/$repo/.git ]]; then
     print -u2 "remote.sh: $problem"
     exit 2
   fi
-  # Folders the sync leaves alone aren't looked in. The last slash has find follow a link.
+  # Folders the sync leaves alone aren't looked in. The last slash has find follow a link. A bare
+  # repo has no .git, but HEAD, objects and refs in the folder itself.
   held=$(find "$root/$repo/" \( -name .venv -o -name node_modules -o -name __pycache__ \) -prune \
-    -o -name .git -print -quit)
+    -o -iname .git -print -quit -o -name HEAD -execdir test -d objects -a -d refs \; -print -quit)
   if [[ -n $held ]]; then
     print -u2 "remote.sh: $root/$repo holds a git repo, ${${held:h}/\/\///}: give the repo, not a folder that holds repos"
     exit 2

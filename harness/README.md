@@ -675,14 +675,14 @@ are the folder at the same path under its user's home. `<repo>` is one of these:
 - a git worktree of such a repo at any depth there (`project/.worktrees/branch`)
 - a folder that isn't in git, there or one level down
 
-`remote.sh` refuses any other path. It refuses a folder that isn't a repo but has one, or a
-worktree, at any depth inside it (`product`). So it never syncs, or deletes in, a parent of a
-repo on the remote. It doesn't look in `.venv`, `node_modules`, and `__pycache__`, which it
-doesn't copy. It refuses a folder that isn't in git when one of those names, or `logs`, is in
-its path, as a sync that starts there would delete what is only on the remote. For a worktree it
-copies its repo's `.git` too, and points the remote's copy of the worktree's `.git` file at it.
-So git, and the commit in a check's log, work there. The rest of the repo's working copy isn't
-copied.
+`remote.sh` refuses any other path. It refuses a folder that isn't a repo but has one, a bare
+repo, or a worktree at any depth inside it (`product`). So it never syncs, or deletes in, a
+parent of a repo on the remote. It doesn't look in `.venv`, `node_modules`, and `__pycache__`,
+which it doesn't copy. It refuses a folder that isn't in git when one of those names, or `logs`,
+is in its path, as a sync that starts there would delete what is only on the remote. For a
+worktree it copies its repo's `.git` too, and points the remote's copy of the worktree's `.git`
+file at it. So git, and the commit in a check's log, work there. The rest of the repo's working
+copy isn't copied.
 To run checks from a worktree of this clone, so that runs from the clone don't see changes
 in progress, put the worktree in a folder beside the clone (`../<clone>-<branch>` from the
 clone). Don't put it inside the clone: `remote.sh` refuses it there, as its repo isn't then
