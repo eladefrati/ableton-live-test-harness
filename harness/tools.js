@@ -61,11 +61,14 @@ async function helperBinary(source, cache = HELPER_CACHE) {
   });
   fs.mkdirSync(cache, { recursive: true });
   const partial = `${binary}.${process.pid}.${Date.now()}`;
+  // The compiler names the source by its whole path. What it said can end up in a check's run
+  // log, which a project commits, so the source goes by its file name.
+  const byFileName = (text) => text.replaceAll(path.dirname(source) + path.sep, "");
   try {
     await run("swiftc", ["-O", source, "-o", partial], {
-      warned: (text) => console.error(`warn swiftc on ${path.basename(source)}: ${text}`),
+      warned: (text) => console.error(`warn swiftc on ${path.basename(source)}: ${byFileName(text)}`),
     }).catch((error) => {
-      throw new Error(`swiftc failed on ${path.basename(source)}: ${buildFailure(error)}`, { cause: error });
+      throw new Error(`swiftc failed on ${path.basename(source)}: ${byFileName(buildFailure(error))}`, { cause: error });
     });
     fs.renameSync(partial, binary);
   } finally {

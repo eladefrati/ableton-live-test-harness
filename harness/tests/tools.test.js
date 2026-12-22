@@ -117,7 +117,7 @@ async function withSource(t, body) {
   return said;
 }
 
-test("a helper that builds with a compiler warning is built, and the warning shown once, at the build",
+test("a helper that builds with a compiler warning is built, and the warning shown once, at the build, without the source's folder",
   { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
   const said = await withSource(t, async (write, cache) => {
     const source = write('func one() { var x = 1; print(x) }\none()\n');
@@ -125,18 +125,19 @@ test("a helper that builds with a compiler warning is built, and the warning sho
     await helperBinary(source, cache);
   });
   assert.equal(said.length, 1);
-  assert.match(said[0], /^warn swiftc on one\.swift: .*one\.swift:\d+:\d+: warning: /);
+  assert.match(said[0], /^warn swiftc on one\.swift: one\.swift:\d+:\d+: warning: /);
 });
 
-test("a helper that can't be built is named with the compiler's first error, not its command line",
+test("a helper that can't be built is named with the compiler's first error, not its command line or the source's folder",
   { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
   const said = await withSource(t, async (write, cache) => {
     const source = write("func one() { var x = 1; print(x) }\none()\nnope()\n");
     await assert.rejects(helperBinary(source, cache), (error) => {
       const [first, ...rest] = error.message.split("\n");
-      assert.match(first, /^swiftc failed on one\.swift: .*one\.swift:3:\d+: error: /);
+      assert.match(first, /^swiftc failed on one\.swift: one\.swift:3:\d+: error: /);
       // Then everything the compiler said, its warning too.
-      assert.match(rest.join("\n"), /one\.swift:1:\d+: warning: /);
+      assert.match(rest.join("\n"), /^one\.swift:1:\d+: warning: /m);
+      assert.ok(!error.message.includes(path.dirname(source)));
       assert.doesNotMatch(error.message, /swiftc -O/);
       return true;
     });
