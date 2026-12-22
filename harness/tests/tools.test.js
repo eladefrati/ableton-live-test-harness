@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { run, helperBinary, escapeXml } = require("../tools.js");
+const { hasDeveloperTools } = require("./developer-tools.js");
 
 test("run resolves with stdout, taking arguments that aren't strings", async () => {
   assert.equal(await run("/bin/echo", ["a b", 3]), "a b 3\n");
@@ -40,9 +41,6 @@ test("run rejects with the reason a command couldn't start", async () => {
 });
 
 // Builds real helpers with swiftc.
-const hasDeveloperTools = (() => {
-  try { require("node:child_process").execFileSync("xcode-select", ["-p"], { stdio: "ignore" }); return true; } catch { return false; }
-})();
 test("a new build of a helper deletes that helper's other builds no process has used for 7 days, by access or modification, and fails for none of it",
   { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tools-test-"));

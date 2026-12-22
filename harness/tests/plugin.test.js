@@ -1,6 +1,5 @@
 "use strict";
 
-const { execFileSync } = require("node:child_process");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -8,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { mapParameters, auParameters, findAuDevice, componentsNamed, builtAt, fillPluginSet, checkPluginLoaded, readSet,
   AU_PLUGIN_SET } = require("../plugin.js");
+const { hasDeveloperTools } = require("./developer-tools.js");
 
 // A plug-in's parameters as au-parameters.swift prints them: a float, a Boolean and an
 // Indexed one.
@@ -53,9 +53,6 @@ test("mapParameters refuses what it can't write into a slot", () => {
 
 // Runs the real helper and auval on Apple's AUDelay, in the GUI session; builds the helper
 // with swiftc if it isn't cached.
-const hasDeveloperTools = (() => {
-  try { execFileSync("xcode-select", ["-p"], { stdio: "ignore" }); return true; } catch { return false; }
-})();
 test("auParameters reads AUDelay from the AU itself", { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 },
   async () => {
     const params = await auParameters({ type: "aufx", subtype: "dely", manufacturer: "appl" });

@@ -555,9 +555,7 @@ test("a frame the helper can't save rejects with its reason", async (t) => {
     (e) => e instanceof VideoError && e.message === "video.mov is 2.00 s long, so it has no frame at 3 s");
 });
 
-const hasDeveloperTools = (() => {
-  try { require("node:child_process").execFileSync("xcode-select", ["-p"], { stdio: "ignore" }); return true; } catch { return false; }
-})();
+const { hasDeveloperTools } = require("./developer-tools.js");
 // The helper uses SCRecordingOutput, which macOS 15 (Darwin 24) brought. It doesn't build before.
 const before15 = Number(os.release().split(".")[0]) < 24;
 test("the helper refuses arguments it can't use, with its usage, and a video it can't read",

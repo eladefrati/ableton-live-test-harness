@@ -1970,9 +1970,7 @@ test("a run that can't remove its token's folder as it ends still ends with its 
   }
 });
 
-const hasDeveloperTools = (() => {
-  try { require("node:child_process").execFileSync("xcode-select", ["-p"], { stdio: "ignore" }); return true; } catch { return false; }
-})();
+const { hasDeveloperTools } = require("./developer-tools.js");
 
 // The border's program, built with swiftc if it isn't cached, says its stop key without a
 // window server. The dialog asks it before the border shows (ADR-0017).
