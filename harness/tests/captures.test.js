@@ -200,6 +200,53 @@ test("a capture that fails deletes the folders made for it, and keeps a folder t
   assert.ok(fs.existsSync(path.join(base, "mine")), "an empty folder that was there stays");
 });
 
+test("a capture that fails keeps the folders made for it while another capture is saved there, also through a link, and they go once both have failed", async (t) => {
+  const [root, base] = [folder(t), folder(t)];
+  const link = path.join(folder(t), "link");
+  fs.symlinkSync(base, link);
+  const fails = (file) => assert.rejects(saveCapture(file, { root }, async () => { throw new Error("the capture failed"); }), /the capture failed/);
+  // Starts a capture, which writes, or fails if `text` is undefined, once `end` is called.
+  const slow = (file, text) => {
+    let end;
+    const told = new Promise((resolve) => { end = resolve; });
+    const done = saveCapture(file, { root }, async (at) => {
+      await told;
+      if (text === undefined) throw new Error("the slow capture failed");
+      fs.writeFileSync(at, text);
+    });
+    done.catch(() => {});
+    return { end, done };
+  };
+  const made = path.join(base, "new");
+  const maker = startCapture(path.join(made, "sub", "a.png"), { root });
+  const other = slow(path.join(link, "new", "b.png"), "b");
+  maker.abandon();
+  assert.deepEqual(fs.readdirSync(made), [], "its own folder is gone, the one the other is saved to is kept");
+  other.end();
+  await other.done;
+  assert.equal(fs.readFileSync(path.join(made, "b.png"), "utf8"), "b");
+  // Saved there, so no later failure takes the folder, not even once it is empty.
+  fs.rmSync(path.join(made, "b.png"));
+  await fails(path.join(made, "c.png"));
+  assert.ok(fs.existsSync(made));
+  fs.rmdirSync(made);
+
+  const first = startCapture(path.join(made, "a.png"), { root });
+  const last = slow(path.join(made, "b.png"));
+  first.abandon();
+  assert.ok(fs.existsSync(made));
+  last.end();
+  await assert.rejects(last.done, /the slow capture failed/);
+  assert.ok(!fs.existsSync(made), "gone once the last of them has failed");
+
+  const beside = startCapture(path.join(made, "one", "a.png"), { root });
+  const under = startCapture(path.join(made, "two", "b.png"), { root });
+  beside.abandon();
+  assert.deepEqual(fs.readdirSync(made), ["two"]);
+  under.abandon();
+  assert.ok(!fs.existsSync(made), "gone with the last folder in it");
+});
+
 test("a capture whose writer moves it itself is given its path and the hidden one, and prunes the folder once finished", (t) => {
   const root = folder(t);
   const old = file(root, "old.mov", 8);

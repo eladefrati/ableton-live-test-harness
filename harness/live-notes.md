@@ -579,8 +579,13 @@ JUCE says the mouse was dragged (ADR-0025).
   capture is saved there. `startCapture` makes a missing folder first, for `cli.js capture`,
   `plugin-window`, `video`, and `video-frame` alike, and a capture that then fails deletes the
   folders made for it, unless something is in them, such as the part of a video that was
-  recorded. A folder it can't make throws an error naming the file before anything is
-  captured. `captureWindow` called with a path of its own still throws on a missing folder.
+  recorded. A folder that another capture of the same process is being saved to stays, and
+  goes when that one fails too. A capture of another process isn't seen, nor one that
+  `captureWindow` or `ui.capture` makes at a path of its own. If a failing capture made the
+  folder that one is being saved to, and nothing is in it yet, the folder goes and that
+  capture fails too (two processes, macOS 26). A folder it can't make throws an error naming
+  the file before anything is captured. `captureWindow` called with a path of its own still
+  throws on a missing folder.
 - `ui.capture` crops its capture of Live's window with the helper's `crop`, as a capture of
   a plug-in's editor does. The crop gives its PNG the capture's resolution (144 dpi on a 2x
   display). Without the crop the PNG read as 72 dpi. The crop takes its rectangle in points

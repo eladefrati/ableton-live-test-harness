@@ -50,6 +50,19 @@ const real = (file) => {
 // The hidden names this process's captures given no path are being written under.
 const writingHere = new Set();
 
+// The folders this process's captures under way are saved to, each with how many.
+const inUse = new Map();
+// The folders made for this process's captures, until a capture is saved there or they are gone.
+const madeHere = new Set();
+
+// Whether a capture under way here is saved to `folder` or under it.
+const isInUse = (folder) => [...inUse.keys()].some((at) => at === folder || at.startsWith(folder + path.sep));
+
+// Takes `folder`, and each above it that was made with it, off madeHere.
+function keepFolders(folder) {
+  for (let at = folder; madeHere.delete(at); at = path.dirname(at));
+}
+
 // A path for a capture given no path, by capturePath, that no capture in the folder has and
 // none is being written under in this process, so two of the same thing in one millisecond get
 // "-2", "-3" after the name.
@@ -71,26 +84,57 @@ function freePath(name, ext, { root, now }) {
 // takes the next free name if another process's capture has taken its own meanwhile. finished()
 // is for a writer that moves it itself, as a video's helper does, which replaces nothing. Either
 // then prunes the folder, if the capture is in it. removeFolders() deletes the folders made for the
-// capture that are still empty, for a failed writer whose unfinished file is kept. abandon()
-// does that too, after deleting what a failed writer left under a hidden name.
+// capture that are still empty, for a failed writer whose unfinished file is kept. A folder that
+// another capture of this process is being saved to stays, and goes when that one fails too.
+// Another process's capture isn't known here. abandon() does what removeFolders() does, after
+// deleting what a failed writer left under a hidden name.
 function startCapture(file, { name, ext, root = CAPTURES, now = new Date() } = {}) {
   const target = file === undefined ? freePath(name, ext, { root, now }) : file;
   const folder = path.dirname(path.resolve(target));
-  // The topmost folder this made, or undefined.
+  // The topmost folder made here, or undefined.
   let made;
   try {
     made = fs.mkdirSync(folder, { recursive: true });
   } catch (error) {
     throw new Error(`Couldn't save ${target}: ${error.message}. Not captured`, { cause: error });
   }
-  const removeFolders = () => {
-    if (made === undefined) return;
-    try {
-      for (let at = folder; at.length >= made.length; at = path.dirname(at)) fs.rmdirSync(at);
-    } catch {} // One that isn't empty is kept, and so is every folder above it.
+  // By its real path, since another capture may reach it through a link.
+  const held = real(folder) ?? folder;
+  if (made !== undefined) {
+    const top = real(made) ?? made;
+    for (let at = held; at.length >= top.length; at = path.dirname(at)) madeHere.add(at);
+  }
+  inUse.set(held, (inUse.get(held) ?? 0) + 1);
+  let holding = true;
+  const letGo = () => {
+    if (!holding) return false;
+    holding = false;
+    const others = inUse.get(held) - 1;
+    if (others) inUse.set(held, others);
+    else inUse.delete(held);
+    return true;
   };
-  if (real(folder) !== real(root)) {
-    const done = () => target;
+  const saved = () => {
+    if (letGo()) keepFolders(held);
+  };
+  const removeFolders = () => {
+    if (!letGo()) return;
+    for (let at = held; madeHere.has(at) && !isInUse(at); at = path.dirname(at)) {
+      try {
+        fs.rmdirSync(at);
+      } catch {
+        // One that isn't empty is kept for good, and so is every folder above it.
+        keepFolders(at);
+        return;
+      }
+      madeHere.delete(at);
+    }
+  };
+  if (held !== real(root)) {
+    const done = () => {
+      saved();
+      return target;
+    };
     const abandon = () => {
       removeFolders();
       return target;
@@ -107,27 +151,29 @@ function startCapture(file, { name, ext, root = CAPTURES, now = new Date() } = {
     writing,
     finish() {
       writingHere.delete(writing);
-      let saved = target;
+      let at = target;
       if (file === undefined) {
         // A link fails where a file has the name, as a rename doesn't.
         for (;;) {
           try {
-            fs.linkSync(writing, saved);
+            fs.linkSync(writing, at);
             break;
           } catch (error) {
             if (error.code !== "EEXIST") throw error;
-            saved = freePath(name, ext, { root, now });
+            at = freePath(name, ext, { root, now });
           }
         }
         fs.rmSync(writing);
       } else {
         fs.renameSync(writing, target);
       }
+      saved();
       pruneCaptures(root);
-      return saved;
+      return at;
     },
     finished() {
       writingHere.delete(writing);
+      saved();
       pruneCaptures(root);
       return target;
     },
