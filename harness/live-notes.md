@@ -533,21 +533,21 @@ JUCE says the mouse was dragged (ADR-0025).
   display from idle sleep while it records. A display put to sleep on purpose (`pmset
   displaysleepnow`) still sleeps, up to about a second late, and the video freezes from then
   on, a freeze that `harness/checks/video-record.js` catches by comparing frames.
-- `remote.sh` runs any folder beside the clone, at any depth, in git or not. It refuses a folder
-  that isn't a repo but holds one, because its sync would delete, on the remote, the repos that
-  this Mac's folder doesn't have.
+- `remote.sh` runs a folder beside the clone or one level down, in git or not. It refuses a
+  folder that isn't a repo but holds one, because its sync would delete, on the remote, the
+  repos that this Mac's folder doesn't have.
 - When Ctrl-C on `remote.sh` kills the local `ssh`, the remote command gets no signal. The
   command runs on, and only the other end of its stdout and stderr is gone. A `cli.js video`
   whose `ssh` was killed stops then, as `video.swift` watches the run's stderr, and leaves a
   whole video.
-- `remote.sh` refuses to start (exit 75) while another run of it, or a stopped one's command, goes
-  on at the remote, and names that run. The remote's `lockf` holds the lock, so the kernel frees it
-  when its holder ends. After Ctrl-C, or a SIGTERM to `remote.sh` alone, the next run was refused
-  until the command had ended. After a SIGKILL to a whole run before its command started, the
-  next run went ahead at once. A run frozen on this Mac (SIGSTOP) kept its lock. One cut off by a
-  lost network or power should keep it until TCP keepalive ends the session (7200 s, then 8
-  probes 75 s apart by `sysctl`), which wasn't waited for (macOS 26, an Apple silicon Mac to an
-  Intel one).
+- `remote.sh` refuses to start (exit 75) while another run of it, or a stopped one's command,
+  goes on at the remote, and names that run. The remote's `lockf` holds the lock, so the kernel
+  frees it when its holder ends. After Ctrl-C, or a SIGTERM to `remote.sh` alone, the next run
+  was refused until the command had ended. After a SIGKILL to a whole run before its command
+  started, the next run went ahead at once. A run frozen on this Mac (SIGSTOP) kept its lock.
+  One cut off by a lost network or power should keep it until TCP keepalive ends the session
+  (7200 s, then 8 probes 75 s apart by `sysctl`), which wasn't waited for (macOS 26, an Apple
+  silicon Mac to an Intel one).
 - `screencapture` refuses a file name that starts with a dot ("cannot write file to intended
   destination") and still exits 0. It does write a file inside a hidden folder. It also
   exits 0, saying the same on stderr, when the file's folder doesn't exist or can't be

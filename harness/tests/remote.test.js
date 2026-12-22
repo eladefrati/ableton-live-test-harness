@@ -150,9 +150,9 @@ test("remote.sh run from a clone outside the home folder refuses, and touches no
   assert.deepEqual(fs.readdirSync(mac.at("there")), []);
 });
 
-test("remote.sh runs a folder that isn't a git repo, at any depth beside the clone, and brings its logs back", (t) => {
+test("remote.sh runs a folder that isn't a git repo, beside the clone or one level down, and brings its logs back", (t) => {
   const mac = macs(t);
-  for (const folder of ["folder", "group/folder", "group/deeper/folder"]) {
+  for (const folder of ["folder", "group/folder"]) {
     const parts = folder.split("/");
     mac.write(mac.at("here", "dev", ...parts, "src", "file.txt"), "here");
     const ran = run(mac, folder, "sh", "-c", "cat src/file.txt > ran.txt; mkdir -p tests/live/logs; echo log > tests/live/logs/run.log; exit 3");
@@ -174,6 +174,7 @@ test("remote.sh refuses a folder that holds a git repo or a worktree without bei
   const mac = macs(t);
   mac.repo("product", "format");
   mac.repo("a", "b", "c");
+  mac.write(mac.at("here", "dev", "deep", "er", "folder", "file.txt"), "not a repo");
   mac.write(mac.at("here", "dev", "worktrees", "branch", ".git"), "gitdir: elsewhere\n");
   fs.symlinkSync("product", mac.at("here", "dev", "link"));
   mac.write(mac.at("there", "dev", "keep.txt"), "kept");
@@ -181,8 +182,9 @@ test("remote.sh refuses a folder that holds a git repo or a worktree without bei
     // Folders holding a repo one and two levels down, a worktree, and a repo through a link.
     [["product", "a", "a/b", "worktrees", "link"], /^remote\.sh: .* holds a git repo/],
     [["missing", "product/missing"], /^remote\.sh: no such folder/],
-    // Paths that name a parent of a repo, or a folder by another path than its own.
-    [["", ".", "..", "./product", "product/.", "product/..", "../dev", "/product", "product/", "product//format"], /^remote\.sh: <repo> must be/],
+    // A repo and a folder too deep, and paths that name a parent of a repo, or a folder by
+    // another path than its own.
+    [["a/b/c", "deep/er/folder", "", ".", "..", "./product", "product/.", "product/..", "../dev", "/product", "product/", "product//format"], /^remote\.sh: <repo> must be/],
   ]) {
     for (const folder of folders) {
       const ran = run(mac, folder, "touch", "ran.txt");

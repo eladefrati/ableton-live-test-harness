@@ -237,9 +237,9 @@ any command there from this Mac:
 ~/dev/ableton-live-test-harness/harness/remote.sh <repo> node tests/live/<check>.js
 ```
 
-`<repo>` is a folder beside the harness clone, or the path of one further down
-(`product/repo`), in git or not. A git worktree (`project/.worktrees/branch`) brings its
-repo's git with it. A folder that holds repos without being one is refused. The
+`<repo>` is a folder beside the harness clone, or one level down (`product/repo`), in git or
+not, or a git worktree of a repo there (`project/.worktrees/branch`), whose repo's git comes
+with it. A folder that holds repos without being one is refused. The
 remote has them at the same path under its home. `remote.sh` first copies the working copies of the
 harness and `<repo>` to the remote, replacing what's there. Then it runs the command
 in `<repo>` there, with `LIVE_HARNESS` set, and its exit status is the command's. Stills,

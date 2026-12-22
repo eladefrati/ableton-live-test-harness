@@ -670,17 +670,17 @@ The repos are the folders beside this clone (`~/dev` for a clone at
 `~/dev/ableton-live-test-harness`), which must be under your home folder. On the remote they
 are the folder at the same path under its user's home. `<repo>` is one of these:
 
-- a git repo there, at any depth (`project`, or `product/repo` for a folder that holds a repo
-  per format)
-- a git worktree of such a repo, at any depth too (`project/.worktrees/branch`)
-- a folder that isn't in git, at any depth
+- a git repo there
+- a git repo one level down (`product/repo`, for a folder that holds a repo per format)
+- a git worktree of such a repo at any depth there (`project/.worktrees/branch`)
+- a folder that isn't in git, there or one level down
 
-`remote.sh` refuses a folder that isn't a repo but has one, or a worktree, at any depth inside
-it (`product`). So it never syncs, or deletes in, a parent of a repo on the remote. It doesn't
-look in `.venv`, `node_modules`, and `__pycache__`, which it doesn't copy. For a worktree it
-copies its repo's `.git` too, and points the remote's copy of the worktree's `.git` file at it.
-So git, and the commit in a check's log, work there. The rest of the repo's working copy isn't
-copied.
+`remote.sh` refuses any other path. It refuses a folder that isn't a repo but has one, or a
+worktree, at any depth inside it (`product`). So it never syncs, or deletes in, a parent of a
+repo on the remote. It doesn't look in `.venv`, `node_modules`, and `__pycache__`, which it
+doesn't copy. For a worktree it copies its repo's `.git` too, and points the remote's copy of
+the worktree's `.git` file at it. So git, and the commit in a check's log, work there. The rest
+of the repo's working copy isn't copied.
 To run checks from a worktree of this clone, so that runs from the clone don't see changes
 in progress, put the worktree in a folder beside the clone (`../<clone>-<branch>` from the
 clone). Don't put it inside the clone: `remote.sh` refuses it there, as its repo isn't then
@@ -709,16 +709,16 @@ stderr any more (`video.js`), and its file is finished. A recording whose run's 
 to another process there records on. The run's logs and captures stay there and come back
 after the next run.
 
-Only one run at a time goes on the remote. `remote.sh` holds a lock there from before it
-copies anything until the run's logs and captures are back. The command holds one too, so
-when `remote.sh` was stopped, its command still keeps other runs out until it ends. A run that
-finds the lock held copies and runs nothing. It names the run that holds it (its `<repo>` and
-command, and the Mac, process, and time it started) and exits with 75. A command can exit with
-75 too, but only a refusal says that another run has the remote. A lock ends with the
-process that holds it, however that ends, so there is none to remove by hand. The one wait is
-after this Mac loses power or its network during a run. The remote should then hold that run's
-lock until it gives the connection up, a little over 2 hours by macOS's defaults (not waited for
-in a test). When that run is surely dead, end the lock's holder there to free it sooner:
+Only one run at a time goes on the remote. `remote.sh` holds a lock there from before it copies
+anything until the run's logs and captures are back. The command holds one too, so when
+`remote.sh` was stopped, its command still keeps other runs out until it ends. A run that finds
+the lock held copies and runs nothing. It names the run that holds it (its `<repo>` and command,
+and the Mac, process, and time it started) and exits with 75. A command can exit with 75 too,
+but only a refusal says that another run has the remote. A lock ends with the process that holds
+it, however that ends, so there is none to remove by hand. The one wait is after this Mac loses
+power or its network during a run. The remote should then hold that run's lock until it gives
+the connection up, a little over 2 hours by macOS's defaults (not waited for in a test). When
+that run is surely dead, end the lock's holder there to free it sooner:
 `kill $(lsof -t ~/Library/Application\ Support/ableton-live-test-harness/run.lock)`. The lock
 covers what runs through `remote.sh`. The rule below on who holds the remote's Live covers the
 rest, and the time between two runs.
