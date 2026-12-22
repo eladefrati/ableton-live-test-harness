@@ -143,14 +143,18 @@ async function recordVideo(file, { window, screen = false, seconds = MAX_SECONDS
 
   // Settles when the helper has ended: with its last line, the file's length and size.
   const ended = new Promise((resolve, reject) => {
-    child.on("error", (error) => reject(new VideoError(`The video helper couldn't run: ${error.message}`)));
+    // A video that fails is left where it was being written, in a folder that is then not empty.
+    const failed = (message) => {
+      capture.removeFolders();
+      reject(new VideoError(message));
+    };
+    child.on("error", (error) => failed(`The video helper couldn't run: ${error.message}`));
     child.on("close", (code, signal) => {
       const last = said.trim().split("\n").pop();
       if (code === 0 && last.startsWith("{")) {
-        // A video that fails is left where it was being written.
         capture.finished();
         resolve({ file, ...JSON.parse(last) });
-      } else reject(new VideoError(reason() || `The video helper ended with ${signal ?? `status ${code}`}`));
+      } else failed(reason() || `The video helper ended with ${signal ?? `status ${code}`}`);
     });
   });
   // Nothing may be waiting for it yet.

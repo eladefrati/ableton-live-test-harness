@@ -201,6 +201,20 @@ test("a helper that ends before it records rejects with its reason", async (t) =
   await assert.rejects(recordVideo(out(helper), {}, fakeSystem(helper)), (e) => e instanceof VideoError && /No window 7 is on screen/.test(e.message));
 });
 
+test("a video that fails deletes the folder made for it, unless it left what it recorded there", async (t) => {
+  const fails = fakeHelper(t, `console.error("No window 7 is on screen"); process.exit(1);`);
+  await assert.rejects(recordVideo(out(fails), {}, fakeSystem(fails)), /No window 7 is on screen/);
+  assert.ok(!fs.existsSync(path.dirname(out(fails))));
+  const leaves = fakeHelper(t, `
+require("node:fs").writeFileSync(process.argv[3], "part");
+console.log("recording");
+setTimeout(() => { console.error("The recording failed: disk full"); process.exit(1); }, 100);
+`);
+  const video = await recordVideo(out(leaves), {}, fakeSystem(leaves));
+  await assert.rejects(video.done(), /disk full/);
+  assert.equal(fs.readFileSync(out(leaves), "utf8"), "part");
+});
+
 test("a helper that fails while recording rejects stop() and done() with its reason", async (t) => {
   const helper = fakeHelper(t, `
 console.log("recording");

@@ -570,8 +570,9 @@ JUCE says the mouse was dragged (ADR-0025).
   deletes it. In the captures folder it is in the `.unfinished` folder, whose prune deletes
   it once it is 7 days old and another capture is saved there. `startCapture` makes a
   missing folder first, for `cli.js capture`, `plugin-window`, `video`, and `video-frame`
-  alike. A folder it can't make throws an error naming the file before anything is
-  captured. `captureWindow` called with a path of its own still throws on a missing folder.
+  alike, and a capture that then fails deletes the folders made for it, unless something is
+  in them, such as the part of a video that was recorded. A folder it can't make throws an
+  error naming the file before anything is captured. `captureWindow` called with a path of its own still throws on a missing folder.
 - `ui.capture` crops its capture of Live's window with the helper's `crop`, as a capture of
   a plug-in's editor does. The crop gives its PNG the capture's resolution (144 dpi on a 2x
   display). Without the crop the PNG read as 72 dpi. The crop takes its rectangle in points

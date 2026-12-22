@@ -64,25 +64,38 @@ function freePath(name, ext, { root, now }) {
 // Starts a capture. Every still, frame and video the harness saves goes through here. Its path
 // is `file`, the caller's, its folder made if it is missing, or with none a new one in the
 // folder (freePath, by `name` and `ext`). Returns { file, writing, finish(), finished(),
-// abandon() }. `writing` is where the capture is to be written: in the folder, however the path
-// names it, its hidden name, cleared of what a writer killed before left there; elsewhere
-// `file` itself, as given. finish() moves what was written to `file` and returns the capture's
-// path. One given a path replaces a file there; one given none replaces nothing and takes the
-// next free name if another process's capture has taken its own meanwhile. finished() is for a
-// writer that moves it itself, as a video's helper does, which replaces nothing. Either then
-// prunes the folder, if the capture is in it. abandon() deletes what a failed writer left under
-// a hidden name.
+// abandon(), removeFolders() }. `writing` is where the capture is to be written: in the folder,
+// however the path names it, its hidden name, cleared of what a writer killed before left there;
+// elsewhere `file` itself, as given. finish() moves what was written to `file` and returns the
+// capture's path. One given a path replaces a file there; one given none replaces nothing and
+// takes the next free name if another process's capture has taken its own meanwhile. finished()
+// is for a writer that moves it itself, as a video's helper does, which replaces nothing. Either
+// then prunes the folder, if the capture is in it. removeFolders() deletes the folders made for the
+// capture that are still empty, for a failed writer whose unfinished file is kept. abandon()
+// does that too, after deleting what a failed writer left under a hidden name.
 function startCapture(file, { name, ext, root = CAPTURES, now = new Date() } = {}) {
   const target = file === undefined ? freePath(name, ext, { root, now }) : file;
   const folder = path.dirname(path.resolve(target));
+  // The topmost folder this made, or undefined.
+  let made;
   try {
-    fs.mkdirSync(folder, { recursive: true });
+    made = fs.mkdirSync(folder, { recursive: true });
   } catch (error) {
     throw new Error(`Couldn't save ${target}: ${error.message}. Not captured`, { cause: error });
   }
+  const removeFolders = () => {
+    if (made === undefined) return;
+    try {
+      for (let at = folder; at.length >= made.length; at = path.dirname(at)) fs.rmdirSync(at);
+    } catch {} // One that isn't empty is kept, and so is every folder above it.
+  };
   if (real(folder) !== real(root)) {
     const done = () => target;
-    return { file: target, writing: target, finish: done, finished: done, abandon: done };
+    const abandon = () => {
+      removeFolders();
+      return target;
+    };
+    return { file: target, writing: target, finish: done, finished: done, abandon, removeFolders };
   }
   const hidden = path.join(folder, UNFINISHED);
   fs.mkdirSync(hidden, { recursive: true });
@@ -121,15 +134,17 @@ function startCapture(file, { name, ext, root = CAPTURES, now = new Date() } = {
     abandon() {
       writingHere.delete(writing);
       fs.rmSync(writing, { force: true });
+      removeFolders();
       return target;
     },
+    removeFolders,
   };
 }
 
 // Saves a capture as startCapture does, written by `write` at the path it is given, and then,
 // not before, so a capture made from another one there can read it, prunes the folder. One
-// that fails leaves nothing under a hidden name. Resolves with { file, value }, its path and
-// what `write` resolved with.
+// that fails leaves nothing under a hidden name, and no empty folder made for it. Resolves with
+// { file, value }, its path and what `write` resolved with.
 async function saveCapture(file, options, write) {
   const capture = startCapture(file, options);
   let value;

@@ -173,6 +173,21 @@ test("a capture that fails as it is written leaves nothing in the folder, and pr
   assert.deepEqual(fs.readdirSync(path.join(root, ".unfinished")), []);
 });
 
+test("a capture that fails deletes the folders made for it, and keeps a folder that was there or that holds something else", async (t) => {
+  const [root, base] = [folder(t), folder(t)];
+  const fails = (file, before = () => {}) => assert.rejects(saveCapture(file, { root }, async () => {
+    before();
+    throw new Error("the capture failed");
+  }), /the capture failed/);
+  await fails(path.join(base, "new", "sub", "made.png"));
+  assert.deepEqual(fs.readdirSync(base), [], "both folders made for it are gone");
+  await fails(path.join(base, "new", "sub", "made.png"), () => fs.writeFileSync(path.join(base, "new", "other.png"), "other"));
+  assert.deepEqual(fs.readdirSync(path.join(base, "new")), ["other.png"], "only the empty one is gone");
+  fs.mkdirSync(path.join(base, "mine"));
+  await fails(path.join(base, "mine", "made.png"));
+  assert.ok(fs.existsSync(path.join(base, "mine")), "an empty folder that was there stays");
+});
+
 test("a capture whose writer moves it itself is given its path and the hidden one, and prunes the folder once finished", (t) => {
   const root = folder(t);
   const old = file(root, "old.mov", 8);
