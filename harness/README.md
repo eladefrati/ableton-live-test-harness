@@ -587,6 +587,9 @@ projects whose checks it runs beside it.
   nothing: the helper's `close-menu` must then exit 1, and `contextMenu` with `hold` must be
   refused and bring Live back to the front. At the end, after a failure too, the check
   removes the plug-in and relaunches Live on the empty set, so that Live lists it no more.
+  A run ended by SIGINT, SIGTERM, SIGHUP or SIGQUIT removes the plug-in and leaves Live as
+  it was. A run killed outright, by SIGKILL or a crash, leaves the plug-in installed until
+  the next run, which replaces it.
   It takes the pointer, so it runs only on the click host, brings Live and the Finder to the
   front, and takes about 120 s.
 - `checks/video-record.js [--out <folder>]`: checks `video.js` and its helper in Live. It

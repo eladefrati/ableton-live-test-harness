@@ -37,8 +37,9 @@
 // harness/local.json), and it brings Live, and for its last cases the Finder, to the front. At
 // the end, after a failure too, the track is deleted, the plug-in is removed from the
 // Components folder and Live is relaunched on the harness's empty set, so that it lists the
-// plug-in no more. A run ended by SIGINT, SIGTERM or SIGHUP still removes the plug-in, but
-// leaves Live as it was, listing it. Exits 1 on failure.
+// plug-in no more. A run ended by SIGINT, SIGTERM, SIGHUP or SIGQUIT still removes the
+// plug-in, but leaves Live as it was, listing it. A run killed outright (SIGKILL, a crash)
+// leaves the plug-in installed until the next run, which replaces it. Exits 1 on failure.
 //
 //   node harness/checks/context-menu.js
 
@@ -328,9 +329,9 @@ async function main() {
   const helper = await tools.helperBinary(path.join(HARNESS, "device-ui.swift"));
   // Before the build, so that a set of the user's is refused with nothing installed.
   await requireDisposableSet(START_FIRST);
-  // The plug-in goes whatever ends the run, a signal too.
+  // The plug-in goes however the run ends, at a signal that can be handled too.
   process.on("exit", () => plugin.remove());
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(1));
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]) process.on(signal, () => process.exit(1));
   const bundle = await plugin.install();
   console.log(`info installed ${bundle}`);
   let relaunched = false;
