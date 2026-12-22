@@ -441,7 +441,8 @@ projects whose checks it runs beside it.
   inside a `tests/live/` folder is logged, and no `node -e` script. A log that can't be
   written never fails the check.
 - `cli.js`: `node harness/cli.js ping | reload | query <address> [args] | send <address> [args] | notes <track> <clip> [--arrangement] | song-notes <track> | max-log [since] | windows | capture [<png>] [--window <id>] | plugin-window <track> <device> [<png>] | video [<file.mov>] [--seconds <n>] [--window <id> | --screen] [-- <command...>] | video-frame <file.mov> <seconds> [<png>] | midi-port [--seconds <n>]`.
-  `max-log` reads Live's log, not OSC, so it runs beside a check. `since` is ms or a local
+  `max-log` reads Live's log, not OSC, so it runs beside a check, except on the remote, where
+  `remote.sh` starts no second run beside one. `since` is ms or a local
   time such as `2026-10-31T11:18`, and defaults to Live's start. `windows` lists Live's
   windows on screen with their layer (`liveWindows` in `device-ui.js`). A dialog or a panel
   is a window of its own, and so is a plug-in's window (layer 3), listed only while Live is
