@@ -587,8 +587,10 @@ JUCE says the mouse was dragged (ADR-0025).
   the file before anything is captured. `captureWindow` called with a path of its own still
   throws on a missing folder.
 - `saveCapture` rewords the error of a capture that fails in the captures folder, so that it
-  gives the capture's name there and not its hidden one. An error with no message, or one
-  whose message can't be changed, such as a `DOMException`, is thrown as it is.
+  gives the capture's name there and not its hidden one. Any other path in `.unfinished` stays,
+  such as that of a video a killed helper left, which `video-frame` can be asked for. An error
+  with no message, or one whose message can't be changed, such as a `DOMException`, is thrown
+  as it is.
 - `ui.capture` crops its capture of Live's window with the helper's `crop`, as a capture of
   a plug-in's editor does. The crop gives its PNG the capture's resolution (144 dpi on a 2x
   display). Without the crop the PNG read as 72 dpi. The crop takes its rectangle in points

@@ -564,6 +564,18 @@ test("a video given no file prunes the captures folder once it has ended, not wh
   assert.ok(!fs.existsSync(old), "pruned once it ended");
 });
 
+test("a frame that can't be saved from a video a killed helper left in the hidden folder says where that video is", async (t) => {
+  const helper = fakeHelper(t, `console.error(process.argv[3] + " is 3.00 s long, so it has no frame at 5 s"); process.exit(1);`);
+  const system = fakeSystem(helper);
+  const left = path.join(system.captures, ".unfinished", "killed.mov");
+  fs.mkdirSync(path.dirname(left), { recursive: true });
+  fs.writeFileSync(left, "");
+  // Given no PNG, and one of the video's own name.
+  for (const png of [undefined, path.join(system.captures, "killed.png")]) {
+    await assert.rejects(videoFrame(left, 5, png, system), (e) => e instanceof VideoError && e.message === `${left} is 3.00 s long, so it has no frame at 5 s`);
+  }
+});
+
 test("a frame of a video that isn't there is refused before the helper runs", async (t) => {
   const helper = fakeHelper(t, `console.log("{}");`);
   const system = fakeSystem(helper);

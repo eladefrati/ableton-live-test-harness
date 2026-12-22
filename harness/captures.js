@@ -188,21 +188,23 @@ function startCapture(file, { name, ext, root = CAPTURES, now = new Date() } = {
 }
 
 // Rewords the message of `error`, thrown by the writer of `writing`, a hidden name: writers name
-// the path they were given, and nothing is left there. Whatever has no message, or one that
-// can't be changed, is left as it is.
+// the path they were given, or captureWindow's `<name>-capturing-<random>.png` beside it, and
+// nothing is left there. Another path in the hidden folder, such as a video's that a killed
+// helper left, stays as it is. So does whatever has no message, or one that can't be changed.
 function nameInFolder(error, writing) {
   if (typeof error?.message !== "string") return;
-  const hidden = path.dirname(writing);
+  const named = path.join(path.dirname(path.dirname(writing)), path.basename(writing));
+  const beside = (file) => `${file.slice(0, file.length - path.extname(file).length)}-capturing-`;
   try {
-    error.message = error.message.replaceAll(hidden + path.sep, path.dirname(hidden) + path.sep);
+    error.message = error.message.replaceAll(writing, () => named).replaceAll(beside(writing), () => beside(named));
   } catch {}
 }
 
 // Saves a capture as startCapture does, written by `write` at the path it is given, and then,
 // not before, so a capture made from another one there can read it, prunes the folder. One
 // that fails leaves nothing under a hidden name, and no empty folder made for it, and its error
-// gives a path under the hidden folder as one in the folder itself. Resolves with { file, value },
-// its path and what `write` resolved with.
+// gives its name in the folder, not the hidden one. Resolves with { file, value }, its path and
+// what `write` resolved with.
 async function saveCapture(file, options, write) {
   const capture = startCapture(file, options);
   let value;

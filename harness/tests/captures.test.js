@@ -74,10 +74,10 @@ test("a capture in the folder that fails names it in the folder in its error, no
   class WriterError extends Error {}
   const now = new Date(2030, 0, 2, 3, 4, 5, 6);
   const fails = (file) => saveCapture(file, { name: "live-window", ext: ".png", root, now }, async (at) => {
-    throw new WriterError(`Couldn't write ${at}, nor ${at.replace(".png", "-part.png")}`);
+    throw new WriterError(`Couldn't write ${at}, nor ${at.replace(".png", "-capturing-0a1b2c3d.png")}`);
   });
   for (const [file, stem] of [[undefined, path.join(root, "2030-01-02T03-04-05-006-live-window")], [path.join(root, "mine.png"), path.join(root, "mine")]]) {
-    await assert.rejects(fails(file), (error) => error instanceof WriterError && error.message === `Couldn't write ${stem}.png, nor ${stem}-part.png`);
+    await assert.rejects(fails(file), (error) => error instanceof WriterError && error.message === `Couldn't write ${stem}.png, nor ${stem}-capturing-0a1b2c3d.png`);
   }
 });
 
