@@ -171,10 +171,13 @@ sync() {
 # before it looks at command.lock, and a command takes command.lock before it reads "run", so
 # one of the two sees the other and gives way.
 lock_folder='Library/Application Support/ableton-live-test-harness'
-run_name="$repo: ${(j: :)${(q-)@}} (process $$ on ${(%):-%m}, since $(date '+%Y-%m-%d %H:%M:%S %Z'))"
+run_name="$repo: ${(j: :)${(q+)@}} (process $$ on ${(%):-%m}, since $(date '+%Y-%m-%d %H:%M:%S %Z'))"
 # rsync makes the repo's folder but not its parent.
 hold="print -r -- ${(q)run_name} > run
-lockf -k -s -t 0 command.lock true || { print busy; cat command; exit 0; }
+lockf -k -s -t 0 command.lock true || {
+  print busy-command; cat command
+  holder=\$(/usr/sbin/lsof -t command.lock) && ps -o pgid= -p \${holder%%[^0-9]*}; exit 0
+}
 $(functions is_repo folder_problem outside_git_problem)
 cd || exit
 for folder in ${(q)harness}:1 ${(q)repo}:$in_git; do
@@ -185,12 +188,17 @@ mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$rem
 coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -f -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat run; }"
 lock_ssh=$!
 exec {to_lock}>&p
-answer= holder=
+answer= holder= group=
 read -r -p answer || true
-if [[ $answer == busy ]]; then
+if [[ $answer == busy* ]]; then
   read -r -p holder || true
-  print -u2 "remote.sh: another run has $host: $holder"
+  print -ru2 "remote.sh: another run has $host: $holder"
   print -u2 "remote.sh: nothing was copied or run; try again once that run's command has ended"
+  # sshd gives each session a process group of its own, so the group is that command, what it
+  # started, and the lockf that holds the lock for it.
+  if [[ $answer == busy-command ]] && read -r -p group && [[ $group == <2-> ]]; then
+    print -u2 "remote.sh: that run's remote.sh is gone; if its command will never end, end it with: ssh $host kill -TERM -- -$group"
+  fi
   exit 75
 elif [[ $answer == refused ]]; then
   read -r -p problem || true

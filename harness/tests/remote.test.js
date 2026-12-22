@@ -85,9 +85,9 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
       env: environment(env),
     }),
     // remote.sh started with `words`, and `env` added to its environment, and left running: its
-    // process, its end as `ended`, and as `closed` the end of all it started, with what they wrote.
+    // process, which leads a process group as a session's does on the remote, its end as `ended`, and as `closed` the end of all it started, with what they wrote.
     startWith: (env, ...words) => {
-      const child = spawn("zsh", [remoteSh, ...words], { stdio: ["ignore", "ignore", "pipe"], timeout: RUN_MS, env: environment(env) });
+      const child = spawn("zsh", [remoteSh, ...words], { stdio: ["ignore", "ignore", "pipe"], timeout: RUN_MS, env: environment(env), detached: true });
       let stderr = "";
       child.stderr.on("data", (text) => { stderr += text; });
       const at = (event) => new Promise((resolve) => child.on(event, (status) => resolve({ status, stderr })));
@@ -547,6 +547,29 @@ test("remote.sh killed while its command's ssh connects doesn't run the command 
   const ended = await second.ended;
   assert.equal(ended.status, 0, ended.stderr);
   assert.ok(fs.existsSync(mac.at("there", "second")), "the second command");
+});
+
+test("remote.sh kept out by a stopped run's command that never ends says how to end it, and runs once that is done", async (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const started = mac.at("there", "started");
+  // Two lines, as the refusal names the whole command in one.
+  const endless = mac.startWith({}, "project", "sh", "-c", `touch '${started}'\nwhile :; do sleep 0.05; done`);
+  const end = () => { try { process.kill(-endless.child.pid); } catch { /* ended */ } };
+  t.after(end);
+  await until("the command runs", () => fs.existsSync(started));
+  assert.doesNotMatch(run(mac, "project", "true").stderr, /end it with/, "while its remote.sh goes on");
+  endless.child.kill("SIGKILL");
+  await until("the killed run's own lock is free", () => mac.free("run.lock"));
+  const refused = run(mac, "project", "true");
+  assert.equal(refused.status, 75, refused.stderr);
+  const [, group] = refused.stderr.match(/end it with: ssh stand-in kill -TERM -- -(\d+)\n/) || [];
+  assert.equal(Number(group), endless.child.pid, refused.stderr);
+  assert.match(refused.stderr, /^remote\.sh: another run has stand-in: project: sh -c .*done.* \(process \d+ on /);
+  end();
+  await until("the command's lock is free", () => mac.free("command.lock"));
+  const next = run(mac, "project", "true");
+  assert.equal(next.status, 0, next.stderr);
 });
 
 test("remote.sh isn't kept out by a process an earlier run's command left behind", (t) => {

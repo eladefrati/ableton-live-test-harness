@@ -248,7 +248,8 @@ videos, and frames taken there with no path come back to this Mac's captures fol
 on `remote.sh` doesn't reach the remote. The run there goes on to its end, and its logs and
 captures come back after the next run. Until it ends, and while any other run goes on,
 `remote.sh` refuses to start one, names the run in its way, and exits with 75. Wait for that
-run to end. Put a build you make on the
+run to end. For a stopped run's command it also says how to end it. Do that only for a run of
+your own. Put a build you make on the
 remote, such as a plug-in's, outside `<repo>`, because the next run replaces `<repo>`. Delete
 it when the work is done. The project's builds folder
 must be in the remote's Places, a worktree's too (see "Running on a second Mac" in `harness/README.md`).

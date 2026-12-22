@@ -550,9 +550,11 @@ JUCE says the mouse was dragged (ADR-0025).
   was refused until the command had ended. With a login slowed by 5 s, `remote.sh` was killed
   while its command's `ssh` connected and another run began: the first command then didn't
   start. After a SIGKILL to a whole run before its command started, the next run went ahead at
-  once. A run frozen on this Mac (SIGSTOP) kept its lock. One cut off by a lost network or power
-  should keep it until TCP keepalive ends the session (7200 s, then 8 probes 75 s apart by
-  `sysctl`), which wasn't waited for (macOS 26, an Apple silicon Mac to an Intel one).
+  once. `cli.js midi-port` went on there after Ctrl-C and kept every run out until its process
+  group was ended, by the line that the refusal gives. A run frozen on this Mac (SIGSTOP) kept
+  its lock. One cut off by a lost network or power should keep it until TCP keepalive ends the
+  session (7200 s, then 8 probes 75 s apart by `sysctl`), which wasn't waited for (macOS 26, an
+  Apple silicon Mac to an Intel one).
 - `screencapture` refuses a file name that starts with a dot ("cannot write file to intended
   destination") and still exits 0. It does write a file inside a hidden folder. It also
   exits 0, saying the same on stderr, when the file's folder doesn't exist or can't be

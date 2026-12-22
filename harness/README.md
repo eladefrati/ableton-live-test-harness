@@ -721,10 +721,12 @@ hadn't started when its `remote.sh` was killed doesn't start once another run ha
 that finds the lock held copies and runs nothing. It names the run that holds it (its `<repo>`
 and command, and the Mac, process, and time it started) and exits with 75. A command can exit
 with 75 too, but only a refusal says that another run has the remote. A lock ends with the
-process that holds it, however that ends, so there is none to remove by hand. The one wait is
-after this Mac loses power or its network during a run. The remote should then hold that run's
-lock until it gives the connection up, a little over 2 hours by macOS's defaults (not waited for
-in a test). When that run is surely dead, end the lock's holder there to free it sooner:
+process that holds it, however that ends, so there is none to remove by hand. A command that
+never ends by itself, such as `cli.js midi-port` after Ctrl-C, keeps the lock until it is ended:
+the refusal then gives the `ssh` line that ends it. The other wait is after this Mac loses power
+or its network during a run. The remote should then hold that run's lock until it gives the
+connection up, a little over 2 hours by macOS's defaults (not waited for in a test). When that
+run is surely dead, end the lock's holder there to free it sooner:
 `kill $(lsof -t ~/Library/Application\ Support/ableton-live-test-harness/run.lock)`. The lock
 covers what runs through `remote.sh`. The rule below on who holds the remote's Live covers the
 rest, and the time between two runs.
