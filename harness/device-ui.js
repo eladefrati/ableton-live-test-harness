@@ -867,9 +867,10 @@ function dragHold(options) {
 }
 
 // Max's own controls that ignore a drag until it is DRAG_STARTS_AT points from the press, in a
-// straight line (measured in Live, live-notes.md). A build's other controls, such as a view
-// drawn by a script, and points given as controls may answer a drag of 1 point.
-const STARTS_LATE = ["live.numbox", "live.dial", "live.slider"];
+// straight line (measured in Live, live-notes.md). A live.slider isn't one, since the press
+// alone sets it. A build's other controls, such as a view drawn by a script, and points given
+// as controls may answer a drag of 1 point.
+const STARTS_LATE = ["live.numbox", "live.dial"];
 const DRAG_STARTS_AT = 4;
 
 // Refuses, before anything moves, a drag that `control` would ignore: [dx, dy], and the held

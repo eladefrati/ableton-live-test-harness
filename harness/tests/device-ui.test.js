@@ -970,11 +970,12 @@ test("a drag that is under 1 point, too long or a fraction of a point is refused
 });
 
 // Max's own controls ignore a drag that stays under 4 points from the press (live-notes.md).
-test("a drag that stays under 4 points from the press is refused on a number box, a dial and a slider, and not on another control", async () => {
-  for (const maxclass of ["live.numbox", "live.dial", "live.slider"]) {
-    const { box } = button("Button", [200, 70, 60, 20], "Button");
+test("a drag that stays under 4 points from the press is refused on a number box and a dial, and not on a slider or another control", async () => {
+  const { box } = button("Button", [200, 70, 60, 20], "Button");
+  const build = (maxclass) => amxd(Buffer.from(JSON.stringify({ patcher: { boxes: [{ box: { ...box, maxclass } }] } }) + "\0"));
+  for (const maxclass of ["live.numbox", "live.dial"]) {
     const system = fakeMachine();
-    const ui = await open(system, amxd(Buffer.from(JSON.stringify({ patcher: { boxes: [{ box: { ...box, maxclass } }] } }) + "\0")));
+    const ui = await open(system, build(maxclass));
     for (const [distance, options] of [[{ up: 3 }], [{ up: -1 }], [{ right: 2, up: -3 }], [{ up: 2 }, { hold: 200, then: { up: 1 } }],
       [{ up: 3 }, { after: { click: "Button Two", ms: 150 } }]]) {
       await assert.rejects(ui.drag("Button", distance, options), (error) => error instanceof DeviceUiError
@@ -984,9 +985,11 @@ test("a drag that stays under 4 points from the press is refused on a number box
     for (const [distance, options] of [[{ up: 4 }], [{ up: -3, right: 3 }], [{ up: 2 }, { hold: 200, then: { up: 2 } }]]) await ui.drag("Button", distance, options);
     assert.equal(system.calls.filter((call) => call[0] === "drag").length, 3);
   }
-  const system = fakeMachine();
-  await (await open(system)).drag("Button", { up: 1 });
-  assert.equal(system.calls.filter((call) => call[0] === "drag").length, 1);
+  for (const maxclass of ["live.slider", "live.text"]) {
+    const system = fakeMachine();
+    await (await open(system, build(maxclass))).drag("Button", { up: 1 });
+    assert.equal(system.calls.filter((call) => call[0] === "drag").length, 1);
+  }
 });
 
 test("a held drag goes to the helper as one drag with its hold and its second move, up as negative dy (ADR-0021)", async () => {
