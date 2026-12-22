@@ -534,11 +534,12 @@ JUCE says the mouse was dragged (ADR-0025).
   displaysleepnow`) still sleeps, up to about a second late, and the video freezes from then
   on, a freeze that `harness/checks/video-record.js` catches by comparing frames.
 - `remote.sh` runs a folder beside the clone or one level down, in git or not. It refuses a
-  folder that isn't a repo but holds one, a bare one too, because its sync would delete, on the
-  remote, the repos that this Mac's folder doesn't have. Outside git it also refuses a path with
-  `node_modules`, `.venv`, `__pycache__`, or `logs` in it, which a sync that starts there would
-  replace, and a folder inside a repo or named `tests`, where it would delete the logs still on
-  the remote.
+  folder that isn't a repo but holds one, a bare one too, here or on the remote, because its
+  sync would delete, on the remote, the repos that this Mac's folder doesn't have. Outside git
+  it also refuses a path with `node_modules`, `.venv`, `__pycache__`, or `logs` in it, which a
+  sync that starts there would replace, and a folder inside a repo or named `tests`, where it
+  would delete the logs still on the remote. It looks at both Macs' folders, as either can hold
+  what the other doesn't.
 - When Ctrl-C on `remote.sh` kills the local `ssh`, the remote command gets no signal. The
   command runs on, and only the other end of its stdout and stderr is gone. A `cli.js video`
   whose `ssh` was killed stops then, as `video.swift` watches the run's stderr, and leaves a

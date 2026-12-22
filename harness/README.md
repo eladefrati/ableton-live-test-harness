@@ -681,9 +681,11 @@ parent of a repo on the remote. It doesn't look in `.venv`, `node_modules`, and 
 which it doesn't copy. It refuses a folder that isn't in git when one of those names, or `logs`,
 is in its path, as a sync that starts there would delete what is only on the remote. It refuses
 a folder inside a repo, and a `tests` folder, as the logs of its checks wouldn't come back: give
-the repo, or the folder that holds `tests`. For a worktree it copies its repo's `.git` too, and
-points the remote's copy of the worktree's `.git` file at it. So git, and the commit in a
-check's log, work there. The rest of the repo's working copy isn't copied.
+the repo, or the folder that holds `tests`. It checks the remote's folder in the same way, once
+it holds the lock, before it copies anything, so repos that only the remote has are safe too.
+For a worktree it copies its repo's `.git` too, and points the remote's copy of the worktree's
+`.git` file at it. So git, and the commit in a check's log, work there. The rest of the repo's
+working copy isn't copied.
 To run checks from a worktree of this clone, so that runs from the clone don't see changes
 in progress, put the worktree in a folder beside the clone (`../<clone>-<branch>` from the
 clone). Don't put it inside the clone: `remote.sh` refuses it there, as its repo isn't then

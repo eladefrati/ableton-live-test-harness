@@ -191,6 +191,67 @@ test("remote.sh refuses a folder that a sync leaves alone, however it is spelled
   }
 });
 
+test("remote.sh refuses a folder that on the remote holds a repo, is in one, or is a link to one that does, and deletes nothing there", (t) => {
+  const mac = macs(t);
+  const there = (...parts) => mac.at("there", "dev", ...parts);
+  for (const folder of ["product", "bare", "copy", "outer/inner", "link", "home", "node/linked"]) {
+    mac.write(mac.at("here", "dev", ...folder.split("/"), "notes.txt"), "here");
+  }
+  // A repo here whose name on the remote is a folder that holds others.
+  mac.repo("became-a-repo");
+  mac.write(there("product", "format", ".git", "HEAD"), "kept");
+  bareRepo(there("bare", "format.git"));
+  mac.write(there("copy", ".git", "HEAD"), "kept");
+  mac.write(there("outer", ".git", "HEAD"), "kept");
+  mac.write(there("outer", "inner", "HEAD"), "kept");
+  mac.write(there("became-a-repo", "format", ".git", "HEAD"), "kept");
+  fs.symlinkSync("product", there("link"));
+  fs.symlinkSync(mac.at("there"), there("home"));
+  mac.write(there("node", "node_modules", "package", "HEAD"), "kept");
+  fs.symlinkSync(path.join("node_modules", "package"), there("node", "linked"));
+  for (const [folder, reason] of [
+    ["product", /holds a git repo, .*product\/format:/],
+    ["bare", /holds a git repo, .*bare\/format\.git:/],
+    ["copy", /holds a git repo, .*copy:/],
+    ["outer/inner", /is inside a git repo, .*outer:/],
+    ["link", /holds a git repo, .*product\/format:/],
+    ["home", /holds the repos' folder/],
+    ["node/linked", /is in a folder named node_modules/],
+    ["became-a-repo", /holds a git repo, .*became-a-repo\/format:/],
+  ]) {
+    const ran = run(mac, folder, "true");
+    assert.equal(ran.status, 2, `${folder}: ${ran.stderr}`);
+    assert.match(ran.stderr, /^remote\.sh: on stand-in, /, folder);
+    assert.match(ran.stderr, reason, folder);
+  }
+  for (const kept of [["product", "format", ".git"], ["copy", ".git"], ["outer", "inner"], ["became-a-repo", "format", ".git"],
+    ["node", "node_modules", "package"]]) {
+    assert.equal(read(there(...kept, "HEAD")), "kept", kept.join("/"));
+  }
+  assert.ok(fs.existsSync(there("bare", "format.git", "HEAD")));
+  assert.ok(!fs.existsSync(there("ableton-live-test-harness")), "nothing synced");
+});
+
+test("remote.sh refuses a link to a folder that holds the repos' folder", (t) => {
+  const mac = macs(t);
+  fs.rmSync(mac.at("here", "dev", "ableton-live-test-harness", ".git"), { recursive: true });
+  fs.symlinkSync(mac.at("here"), mac.at("here", "dev", "home"));
+  const ran = run(mac, "home", "true");
+  assert.equal(ran.status, 2, ran.stderr);
+  assert.match(ran.stderr, /^remote\.sh: .*home holds the repos' folder/);
+});
+
+test("remote.sh runs a repo again whose copy on the remote holds a worktree, and one whose run stopped while its .git was copied", (t) => {
+  const mac = macs(t);
+  gitRepoWithWorktree(mac, "project", ["project", ".worktrees", "branch"]);
+  const stopped = mac.runWith({ RSYNC_FAILS: "project/.git/" }, "project/.worktrees/branch", "true");
+  assert.notEqual(stopped.status, 0);
+  for (const repo of ["project", "project/.worktrees/branch", "project"]) {
+    const ran = run(mac, repo, "true");
+    assert.equal(ran.status, 0, `${repo}: ${ran.stderr}`);
+  }
+});
+
 test("remote.sh refuses a folder inside a repo, or a tests folder, and leaves the logs waiting on the remote", (t) => {
   const mac = macs(t);
   mac.repo("project");

@@ -59,11 +59,36 @@ fi
 
 is_repo() { [[ -e $1/.git || ( -e $1/HEAD && -d $1/objects && -d $1/refs ) ]] }
 
-# Prints why folder $1, which isn't in git, can't be synced, if it can't. $2 is the repos' folder.
-# Links are followed.
+# Prints why a sync must not start from, or --delete in, folder $1, if it must not. $2 is the
+# repos' folder, and $3 is 1 when the folder is in git on this Mac. Links are followed. It runs on
+# both Macs, as either's folder can hold what the other's doesn't.
 folder_problem() {
   emulate -L zsh
-  local folder=${1:A} root=${2:A} name up
+  local folder=${1:A} root=${2:A} in_git=$3 name up held
+  if [[ $root/ == $folder/* ]]; then
+    print -r -- "$1 holds the repos' folder, $2"
+    return
+  fi
+  if (( in_git )); then
+    if [[ ! -d $folder ]] || is_repo $folder; then return; fi
+  else
+    outside_git_problem $1 $folder $root
+  fi
+  [[ -d $folder ]] || return 0
+  # Folders the sync leaves alone aren't looked in. A bare repo has no .git, but HEAD, objects and
+  # refs in the folder itself.
+  if ! held=$(find "$folder/" \( -name .venv -o -name node_modules -o -name __pycache__ \) -prune \
+      -o -iname .git -print -quit -o -name HEAD -execdir test -d objects -a -d refs \; -print -quit); then
+    print -r -- "$1 could not be searched for git repos"
+  elif [[ -n $held ]]; then
+    print -r -- "$1 holds a git repo, ${${held:h}/\/\///}: give the repo, not a folder that holds repos"
+  fi
+}
+
+# folder_problem's part for a folder that isn't in git: $1 is its path as given, $2 as resolved,
+# and $3 the repos' folder.
+outside_git_problem() {
+  local folder=$2 root=$3 name up
   # What the sync of a folder leaves alone on the remote (sync), it would delete there when the
   # sync starts inside it. In lower case, as a disk of macOS takes a name in either.
   for name in ${(s:/:)${(L)folder#$root/}}; do
@@ -102,7 +127,7 @@ if [[ ! -d $root/$repo ]]; then
 fi
 # For a worktree: the folder of its repo, under $root, and its own git folder in that repo's
 # .git, as paths from $root.
-main= gitdir=
+main= gitdir= in_git=1
 if [[ -f $root/$repo/.git ]]; then
   local_common=$(git -C "$root/$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
   local_gitdir=$(git -C "$root/$repo" rev-parse --absolute-git-dir 2>/dev/null || true)
@@ -119,19 +144,12 @@ elif (( $#parts > 2 )); then
   print -u2 "remote.sh: <repo> must be a folder name in $root, one level down (product/repo), or a worktree's path there, got: $repo"
   exit 2
 elif [[ ! -e $root/$repo/.git ]]; then
-  problem=$(folder_problem "$root/$repo" "$root")
-  if [[ -n $problem ]]; then
-    print -u2 "remote.sh: $problem"
-    exit 2
-  fi
-  # Folders the sync leaves alone aren't looked in. The last slash has find follow a link. A bare
-  # repo has no .git, but HEAD, objects and refs in the folder itself.
-  held=$(find "$root/$repo/" \( -name .venv -o -name node_modules -o -name __pycache__ \) -prune \
-    -o -iname .git -print -quit -o -name HEAD -execdir test -d objects -a -d refs \; -print -quit)
-  if [[ -n $held ]]; then
-    print -u2 "remote.sh: $root/$repo holds a git repo, ${${held:h}/\/\///}: give the repo, not a folder that holds repos"
-    exit 2
-  fi
+  in_git=0
+fi
+problem=$(folder_problem "$root/$repo" "$root" $in_git)
+if [[ -n $problem ]]; then
+  print -ru2 "remote.sh: ${problem%%$'\n'*}"
+  exit 2
 fi
 
 # A check's logs at any depth, so that a sync of a repo leaves those of a worktree inside it.
@@ -158,7 +176,13 @@ run_name="$repo: ${(j: :)${(q-)@}} (process $$ on ${(%):-%m}, since $(date '+%Y-
 # rsync makes the repo's folder but not its parent.
 hold="lockf -k -s -t 0 command.lock true || exit 75
 print -r -- ${(q)run_name} > holder
-cd && mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print held && cat > /dev/null"
+$(functions is_repo folder_problem outside_git_problem)
+cd || exit
+for folder in ${(q)harness}:1 ${(q)repo}:$in_git; do
+  problem=\$(folder_problem \"\$HOME\"/${(q)remote_root}/\${folder%:*} \"\$HOME\"/${(q)remote_root} \${folder##*:})
+  if [[ -n \$problem ]]; then print refused; print -r -- \"\$problem\"; exit 0; fi
+done
+mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print held && cat > /dev/null"
 coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat holder; }"
 lock_ssh=$!
 exec {to_lock}>&p
@@ -169,6 +193,10 @@ if [[ $answer == busy ]]; then
   print -u2 "remote.sh: another run has $host: $holder"
   print -u2 "remote.sh: nothing was copied or run; try again once that run's command has ended"
   exit 75
+elif [[ $answer == refused ]]; then
+  read -r -p problem || true
+  print -ru2 "remote.sh: on $host, $problem"
+  exit 2
 elif [[ $answer != held ]]; then
   # The session ended without the lock, having said why on stderr.
   wait $lock_ssh
@@ -183,12 +211,13 @@ release_lock() {
 trap release_lock EXIT
 
 sync $harness
+# Before the worktree, so that a run stopped here leaves no worktree in a folder that isn't a repo.
+[[ -z $main ]] || sync $main/.git
 [[ $repo == $harness ]] || sync $repo
 if [[ -n $main ]]; then
   # The repo's .git, which holds the worktree's commits, index and HEAD. The worktree's .git
   # names its git folder by this Mac's path, which the remote doesn't have, so it is pointed at
   # the remote's copy, after every sync, as the sync puts this Mac's back.
-  sync $main/.git
   ssh "$host" "printf 'gitdir: %s\\n' \"\$HOME\"/${(q)remote_root}/${(q)gitdir} > ${(q)remote_root}/${(q)repo}/.git"
 fi
 
