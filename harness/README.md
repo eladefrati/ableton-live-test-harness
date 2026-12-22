@@ -148,7 +148,9 @@ projects whose checks it runs beside it.
   that press's error, and set on no other, so a check that must undo what a click did reads it in its cleanup. A stopped run
   doesn't bring Live to the front, so a capture of a plug-in's window throws too.
   The stop key is Control-Option-Command-Space (⌃⌥⌘Space), which the pill shows before its
-  Stop and the dialog names. While the overlay runs, no app gets that key, Live included. A
+  Stop and the dialog names. While the overlay runs, no app gets that key, Live included,
+  nor the same key with Shift, which the overlay claims too for a press that comes while the
+  helper holds Shift for a Shift-click (ADR-0019). A
   run whose overlay couldn't claim the key, or can't show, or goes while the run goes on and
   wasn't stopped, says so on stderr in a line starting `warn harness-computer-use`, and
   clicks on. When the overlay couldn't be built, the dialog says that nothing on screen will

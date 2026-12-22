@@ -30,7 +30,11 @@ so reaching Stop means competing with the run for the pointer. A key needs no po
    another run's overlay does, keeps it, and the claim fails. A program that holds it the
    ordinary way doesn't stop the claim, and gets no press while the overlay holds the key. A
    program that tries to register the key while a run shows its pill fails. One that registers
-   it only once, as it starts, stays without it after the run.
+   it only once, as it starts, stays without it after the run. Once it has the key, the
+   overlay claims the same key with Shift too, the same way, for the same press: a hot key
+   takes a key only when the key carries exactly its modifiers, and a key pressed while the
+   click helper holds Shift down for a Shift-click (ADR-0019) carries Shift. If that claim
+   fails, the key is left out only while the helper holds Shift, and nothing is said.
 3. **The key is a choice, not a constraint.** One constant in `computer-use-overlay.swift`
    holds its key code and modifiers. The words the dialog uses and the hint on the pill are
    made from that constant, and so is the key that `harness/checks/pointer-guards.js` presses. It is
@@ -88,6 +92,11 @@ events (`CGEvent`):
 - With a program holding the key the ordinary way, the overlay still claimed it, and a press
   went to the overlay alone. With another run's overlay holding it, the claim failed
   (`harness/live-notes.md`).
+
+- With the click helper suspended while it held Shift and the button for a Shift-click, the
+  key posted with Shift on its events didn't stop the run while the overlay claimed the key
+  alone, and stopped it once the overlay claimed the key with Shift too. Posted without Shift
+  on its events, it stopped the run either way (`harness/live-notes.md`).
 
 These points are not proven:
 

@@ -106,6 +106,11 @@
 //     case above that presses Stop on the pill. Each must end as it does with Stop on the
 //     pill, the overlay saying that it is stopping after the key. Once the pill reads
 //     Stopping, it must no longer show the key.
+//   - Stop on the pill while a Shift-click holds Shift and the button, the helper suspended
+//     with both down (ADR-0019). The keyboard must read Shift held then. The click completes
+//     with Shift and the helper exits 4. In this case's twin the stop key's events carry Shift
+//     too (press-key --with shift), as a key pressed then would, and the key must still stop
+//     the run, since the overlay claims the key with Shift as well.
 //   - The overlay is started over a run that has ended and that nothing has waited for, which
 //     still answers signal 0. The overlay must say that the run has ended. After Stop in its
 //     last resort, where such a run ends at the signal, it must say Stopped, without waiting
@@ -345,7 +350,9 @@ const PAUSE_STOP_MS = PAUSE_MS / 4;
 // the button-up must, where Stop or a signal comes at that event. A drag after a click's
 // (ADR-0022) and a timed double-click's (ADR-0023) may say how far apart the first button-up
 // and the second press must reach it. A case may also say how long after the last button-up
-// reached the target the helper may end, at the least.
+// reached the target the helper may end, at the least. A case that stops a Shift-click with
+// the helper frozen says that the keyboard must read Shift held then, and its twin's key
+// carries Shift.
 const CASES = [
   {
     name: "a click reaches the target",
@@ -903,6 +910,26 @@ const CASES = [
     status: STOPPED,
     stderr: stoppedError(),
     events: (x, y) => [{ type: "down", x, y }, { type: "up", x, y }],
+    stopping: "pill",
+    says: SAID_STOPPED,
+    afterRun: true,
+  },
+  // The helper holds Shift down with a posted key event from just before the button goes down
+  // until after it comes up (ADR-0019). A key a person presses then carries Shift too, so the
+  // twin of this case presses the stop key with Shift on its events.
+  {
+    name: "Stop on the pill while a Shift-click holds Shift and the button, the helper frozen with both down: the click completes with Shift, "
+      + "the helper ends as stopped, saying the click had happened, the pill reads Stopping while the run goes on, and the overlay says Stopped once the run has ended",
+    overlay: true,
+    target: [...RECT, "--freeze", "down"],
+    loss: stopPressed,
+    command: shiftClick,
+    status: HAPPENED,
+    stderr: happened("click"),
+    upAfterStopMs: 0,
+    modifiers: true,
+    shiftHeld: true,
+    events: (x, y) => [{ type: "down", x, y, flags: SHIFT }, { type: "up", x, y, flags: SHIFT }],
     stopping: "pill",
     says: SAID_STOPPED,
     afterRun: true,
@@ -1576,7 +1603,9 @@ async function failures(test, binaries) {
         return;
       }
       stoppedAt = Date.now();
-      const failed = await pressStopKey(binaries, ...(ended ? ["--after-end", ended] : [])).then(() => null, (error) => error.message);
+      // While the helper holds Shift, the key's events carry it, as a keyboard's would.
+      const carried = test.shiftHeld ? ["--with", "shift"] : [];
+      const failed = await pressStopKey(binaries, ...carried, ...(ended ? ["--after-end", ended] : [])).then(() => null, (error) => error.message);
       if (failed) keyMissed = `the stop key couldn't be pressed: ${failed}`;
       else if (!ended && (await within(END_WAIT_MS, overlay.stopping())) === null) keyMissed = "the overlay didn't say that it was stopping after the key";
       stoppedAt = tokenWentAt() ?? stoppedAt;
@@ -1604,9 +1633,12 @@ async function failures(test, binaries) {
     // The helper the target froze. The run is stopped then, and the helper goes on once the
     // token is gone, or STOP_WAIT_MS later, so whatever fails, it isn't left frozen.
     let frozen = null;
+    // The modifier keys the keyboard read as held with the helper frozen, before Stop.
+    let heldFrozen = null;
     target.froze.then(async (pid) => {
       frozen = pid;
       try {
+        if (test.shiftHeld) heldFrozen = await heldModifiers().catch(() => []);
         lose();
         for (const deadline = Date.now() + STOP_WAIT_MS; fs.existsSync(TOKEN) && Date.now() < deadline;) await sleep(5);
       } finally {
@@ -1674,6 +1706,8 @@ async function failures(test, binaries) {
       ended && ended.status === test.status && test.stderr && !test.stderr.test(ended.stderr) && `the helper's error was "${ended.stderr}"`,
       took > test.withinMs && `the helper took ${took} ms, over ${test.withinMs}`,
       test.target.includes("--freeze") && frozen === null && "the target froze no helper",
+      test.shiftHeld && frozen !== null && !heldFrozen?.includes("shift")
+        && `not shown that the helper held Shift when the run was stopped: the keyboard read [${(heldFrozen ?? []).join(", ")}] held with the helper frozen`,
       !sameEvents(buttons, expected) && `the target received ${JSON.stringify(buttons)}, not ${JSON.stringify(expected)}`,
       expectedMoves && !sameEvents(moves, expectedMoves) && `the pointer's moves the target received were ${JSON.stringify(moves)}, not ${JSON.stringify(expectedMoves)}`,
       afterStop.length && `after Stop the target received ${JSON.stringify(afterStop)}`,

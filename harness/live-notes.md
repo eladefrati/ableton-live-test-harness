@@ -500,6 +500,13 @@ JUCE says the mouse was dragged (ADR-0025).
   held up the start by seconds. A claimed plain Escape caught an Escape posted with no
   modifiers. A real keyboard was not tried, nor whether a claimed Escape catches the Escape
   the harness types through System Events.
+- A hot key takes a key only when the key's event carries exactly its modifiers. With the
+  helper suspended while it held Shift and the button for a Shift-click, the keyboard read
+  Shift held, and the stop key posted with Shift on its events, as a key pressed then would
+  carry it, didn't stop the run. Posted with its own three modifiers only, it did. So the
+  overlay claims the key with Shift as well, and that press stops the run (macOS 26.7.3, on
+  an Intel Mac, keys posted as events). The helper holds Shift for about 0.2 s. A real
+  keyboard was not tried.
 - A click the helper posts while modifier keys are held carries them, and a person pressing
   the stop key holds its modifiers first. So a click in flight then can reach Live as a
   Control-Option-Command click. The Escape that closes a menu after Stop waits until no

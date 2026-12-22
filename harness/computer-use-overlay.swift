@@ -11,7 +11,8 @@
 // The stop key, STOP_KEY, is Stop on the pill while this program runs (ADR-0017). A press
 // is sent as the pill's button sends a click, through its action to its target. The key is
 // claimed exclusively, so no app gets it meanwhile, and it is given up first as the program
-// ends. The pill shows the key beside its Stop.
+// ends. It is claimed with Shift as well, since the key carries Shift while the click helper
+// holds Shift down for a Shift-click (ADR-0019). The pill shows the key beside its Stop.
 // The glow lets every click through; nothing here takes the front.
 //
 //   computer-use-overlay <pid> <click-token> [<run>]
@@ -140,6 +141,7 @@ func breathe(_ layer: CALayer?, from: Double, to: Double, seconds: Double) {
     // The key first, because the notification below may take a while, and the key would stay
     // swallowed with no pill to show it.
     if let stopKeyClaim { UnregisterEventHotKey(stopKeyClaim) }
+    if let stopKeyShiftClaim { UnregisterEventHotKey(stopKeyShiftClaim) }
     NSApp.windows.forEach { $0.orderOut(nil) }
     print(message)
     fflush(stdout)
@@ -274,14 +276,19 @@ final class Stopper: NSObject {
 }
 let stopper = Stopper(target: pid, token: token, name: run)
 
-// The claim on the stop key while this program holds it, given up first in finish.
+// The claim on the stop key while this program holds it, given up first in finish, and the
+// claim on the same key with Shift.
 var stopKeyClaim: EventHotKeyRef?
+var stopKeyShiftClaim: EventHotKeyRef?
 
 // Claims the stop key for `button`, the pill's Stop, as a system hot key, which needs no
 // permission (ADR-0017). The claim is exclusive. It fails if another program holds the key,
 // and while this program holds it, the key goes to no other. A press is sent as the button
 // sends a click, through its action to its target; once Stop is pressed, that does nothing
-// more. Returns why it couldn't claim the key, or nil once it has.
+// more. Returns why it couldn't claim the key, or nil once it has. It then claims the key
+// with Shift too, for the same press: a hot key takes a key only with exactly its modifiers,
+// and the key carries Shift while the click helper holds Shift down (ADR-0019). If that claim
+// fails, the key is only left out for as long as the helper holds Shift.
 func claimStopKey(pressing button: NSButton) -> String? {
     let mask = STOP_KEY.modifiers.reduce(0) { $0 | $1.mask }
     // The signature is any four letters naming the claim to Carbon: "hcus", for
@@ -304,6 +311,8 @@ func claimStopKey(pressing button: NSButton) -> String? {
         stopKeyClaim = nil
         return "InstallEventHandler returned \(handled)"
     }
+    _ = RegisterEventHotKey(UInt32(STOP_KEY.code), UInt32(mask | shiftKey), EventHotKeyID(signature: 0x68637573, id: 2),
+                            GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &stopKeyShiftClaim)
     return nil
 }
 

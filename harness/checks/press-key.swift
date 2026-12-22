@@ -2,7 +2,7 @@
 // in: harness-computer-use's stop key (computer-use-overlay.swift, ADR-0017), given as the
 // overlay's --stop-key gives it.
 //
-//   press-key <code> <modifier>... [--until-gone <file> | --after-end <pid> | --hold <ms> | --release]
+//   press-key <code> <modifier>... [--with <modifier>] [--until-gone <file> | --after-end <pid> | --hold <ms> | --release]
 //
 // The modifiers are control, option, shift and command. The key goes down and up carrying
 // them as its flags, with no modifier pressed on its own. The hot key takes that as the key.
@@ -16,6 +16,9 @@
 // <run>. With --hold it presses the modifiers on their own first, as a person does, and holds
 // them down for <ms> before the key. With --release it only posts the modifiers' release, for
 // a check to call after one that may have been killed holding them.
+// With --with every event it posts also carries that modifier's flag, as a keyboard's events do
+// while another program holds that modifier down with a posted key event. It never lets go of
+// that modifier, which is the other program's to release.
 // Exits 1, posting nothing, if the terminal app may not post events (Accessibility).
 
 import ApplicationServices
@@ -40,7 +43,7 @@ func flag(_ name: String) -> Bool {
     return true
 }
 func usageFail() -> Never {
-    FileHandle.standardError.write(Data("usage: press-key <code> <modifier>... [--until-gone <file> | --after-end <pid> | --hold <ms> | --release]\n".utf8))
+    FileHandle.standardError.write(Data("usage: press-key <code> <modifier>... [--with <modifier>] [--until-gone <file> | --after-end <pid> | --hold <ms> | --release]\n".utf8))
     exit(1)
 }
 let until = value("--until-gone")
@@ -53,6 +56,11 @@ let hold = value("--hold").map { text -> useconds_t in
     return ms * 1000
 }
 let releaseOnly = flag("--release")
+// A modifier another program holds, carried by every event and never let go of here.
+let carried = value("--with").map { name -> CGEventFlags in
+    guard let key = MODIFIER_KEYS[name] else { usageFail() }
+    return key.flag
+} ?? CGEventFlags()
 guard [until != nil, afterEnd != nil, hold != nil, releaseOnly].filter({ $0 }).count <= 1 else { usageFail() }
 guard let first = options.first, let code = CGKeyCode(first) else { usageFail() }
 let modifiers = options.dropFirst().map { name -> (code: CGKeyCode, flag: CGEventFlags) in
@@ -73,7 +81,7 @@ var held = CGEventFlags()
 func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags, modifier: Bool) -> Bool {
     guard let event = CGEvent(keyboardEventSource: eventSource, virtualKey: key, keyDown: down) else { return false }
     if modifier { event.type = .flagsChanged }
-    event.flags = flags
+    event.flags = flags.union(carried)
     event.post(tap: .cghidEventTap)
     return true
 }
