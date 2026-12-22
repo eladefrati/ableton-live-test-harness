@@ -575,7 +575,8 @@ projects whose checks it runs beside it.
   component interface itself, and `checks/menu-plugin-view.swift`, its Cocoa editor, and
   installs it in the user's Components folder. `auval -v` must validate it. Live lists a new
   plug-in only after a start, so the check relaunches Live on the empty set, and refuses an
-  open set the harness didn't make. A right-click on the editor's left half opens a menu
+  open set the harness didn't make, when it starts and again just before each relaunch. A
+  right-click on the editor's left half opens a menu
   whose rows set the parameter Pick, and one on its right half opens nothing. The plug-in
   counts the right-clicks it receives and the menus it opens, and measures how long each menu
   was open, in parameters the check reads over OSC. `press` with `{right: true}` must open

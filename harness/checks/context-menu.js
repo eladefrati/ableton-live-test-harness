@@ -7,11 +7,12 @@
 // installs it in the user's Components folder. `auval -v` must validate it. Live lists a new
 // plug-in only after a start, so the check relaunches Live on the harness's empty set
 // (relaunch.js), which discards the open set: it refuses unless Live isn't running or the open
-// set is one the harness made. It then loads the plug-in onto a new audio track and opens its
-// window. The editor has two halves: a right-click on Menu opens a menu whose rows Alpha,
-// Beta and Gamma set the parameter Pick, and a right-click on No menu opens nothing. The
-// plug-in counts the right-clicks it receives and the menus it opens, and measures how long
-// each menu was open, in parameters of its own. Every case reads those from Live over OSC.
+// set is one the harness made, when it starts and again just before each relaunch. It then
+// loads the plug-in onto a new audio track and opens its window. The editor has two halves: a
+// right-click on Menu opens a menu whose rows Alpha, Beta and Gamma set the parameter Pick,
+// and a right-click on No menu opens nothing. The plug-in counts the right-clicks it receives
+// and the menus it opens, and measures how long each menu was open, in parameters of its own.
+// Every case reads those from Live over OSC.
 //
 // The cases:
 //   - press with { right: true } opens the menu as a new window of Live's above layer 0 and
@@ -72,6 +73,8 @@ const LISTED_MS = 20000;
 // The app brought to the front over Live. It always runs.
 const OTHER_APP = "com.apple.finder";
 const ESCAPE = "key code 53";
+// What to do about an open set the harness didn't make.
+const START_FIRST = "start Live with relaunch.js first";
 
 // `look`'s first truthy value, asked every `every` ms for up to `ms`, or its last.
 async function until(look, ms, every = 100) {
@@ -91,14 +94,14 @@ function relaunch() {
 }
 
 // Refuses unless a relaunch discards nothing of the user's: Live isn't running, or its open
-// set is one the harness made.
-async function requireDisposableSet() {
+// set is one the harness made. `otherwise` ends the refusal: what to do, or what is left.
+async function requireDisposableSet(otherwise) {
   if ((await mac.livePids()).length === 0) return;
   const live = await connect({ timeout: 5000 });
   try {
     const open = await live.get("song", "file_path");
     if (!mac.inHarnessTemp(open)) {
-      throw new Error(`The open set (${open || "never saved"}) isn't one the harness made, and this check relaunches Live, which would discard it: start Live with relaunch.js first`);
+      throw new Error(`The open set (${open || "never saved"}) isn't one the harness made, and this check relaunches Live, which would discard it: ${otherwise}`);
     }
   } finally {
     live.close();
@@ -323,7 +326,8 @@ async function main() {
     if (failed.length) process.exitCode = 1;
   };
   const helper = await tools.helperBinary(path.join(HARNESS, "device-ui.swift"));
-  await requireDisposableSet();
+  // Before the build, so that a set of the user's is refused with nothing installed.
+  await requireDisposableSet(START_FIRST);
   // The plug-in goes whatever ends the run, a signal too.
   process.on("exit", () => plugin.remove());
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(1));
@@ -335,6 +339,8 @@ async function main() {
     const names = Object.values(plugin.PARAMETERS);
     report(`auval validates ${plugin.NAME}, which publishes ${names.join(", ")}`,
       parameters.map((p) => p.name).join() === names.join() ? [] : [`it publishes ${parameters.map((p) => p.name).join(", ")}`]);
+    // Again, since a person may have opened a set of their own during the build.
+    await requireDisposableSet(START_FIRST);
     relaunched = true;
     await relaunch();
     const live = await connect({ timeout: 5000 });
@@ -371,8 +377,15 @@ async function main() {
     }
   } finally {
     console.log(`info ${plugin.remove() ? "removed" : "found no"} ${bundle}`);
-    // So that Live, which lists its plug-ins at its start, lists this one no more.
-    if (relaunched) await relaunch();
+    // So that Live, which lists its plug-ins at its start, lists this one no more, unless a
+    // person has opened a set of their own meanwhile. A refusal or a failure here is said
+    // beside the error that ended the run, not in its place.
+    if (relaunched) {
+      await requireDisposableSet("Live is left as it is, and lists the removed plug-in until its next start").then(relaunch).catch((error) => {
+        console.error(error.message);
+        process.exitCode = 1;
+      });
+    }
   }
 }
 
