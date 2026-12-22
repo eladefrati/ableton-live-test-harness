@@ -289,7 +289,7 @@ Task {
             words.removeLast(2)
         }
         let target = Array(words.dropFirst().dropLast())
-        guard words.count >= 3, let seconds = Double(words.last!), seconds > 0,
+        guard words.count >= 3, let seconds = Double(words.last!), seconds > 0, seconds.isFinite,
               target == ["screen"] || (target.count == 2 && target[0] == "window" && UInt32(target[1]) != nil)
         else { fail(USAGE) }
         await record(URL(fileURLWithPath: words[0]), target: target, seconds: seconds, then: finished)

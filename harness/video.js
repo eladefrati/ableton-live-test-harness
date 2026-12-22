@@ -72,7 +72,7 @@ function parseVideoArgs(argv) {
     if (word === "--screen") options.screen = true;
     else if (word === "--seconds") {
       options.seconds = Number(own[++i]);
-      if (!(options.seconds > 0)) refuse();
+      if (!(options.seconds > 0 && options.seconds < Infinity)) refuse();
     } else if (word === "--window") {
       options.window = Number(own[++i]);
       if (!Number.isInteger(options.window)) refuse();
@@ -95,7 +95,7 @@ async function recordVideo(file, { window, screen = false, seconds = MAX_SECONDS
   requireMacOS15(system);
   if (screen && window !== undefined) throw new VideoError("Record a window or the screen, not both");
   if (file !== undefined && path.extname(file) !== ".mov") throw new VideoError(`A video is saved as a .mov, not ${path.basename(file)}`);
-  if (!(seconds > 0)) throw new VideoError(`A recording lasts more than 0 s, not ${seconds}`);
+  if (!(seconds > 0 && seconds < Infinity)) throw new VideoError(`A recording lasts a finite number of seconds above 0, not ${seconds}`);
   // Built first, because a first build can take most of a minute, long enough for the display
   // to sleep again, and a recording started with it asleep makes no file.
   const binary = await system.binary();

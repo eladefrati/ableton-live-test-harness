@@ -76,7 +76,7 @@ test("the video command reads a file, a length, a window or the screen, and a co
 test("the video command refuses what it can't record, saying how to call it", () => {
   for (const argv of [
     ["a.png"], ["a.mov", "b.mov"], ["a.mov", "--window", "3", "--screen"], ["a.mov", "--seconds", "0"],
-    ["a.mov", "--seconds", "x"], ["a.mov", "--seconds"], ["a.mov", "--window", "1.5"], ["a.mov", "--keep"], ["a.mov", "--"],
+    ["a.mov", "--seconds", "x"], ["a.mov", "--seconds"], ["a.mov", "--seconds", "Infinity"], ["a.mov", "--seconds", "1e999"], ["a.mov", "--window", "1.5"], ["a.mov", "--keep"], ["a.mov", "--"],
   ]) {
     assert.throws(() => parseVideoArgs(argv), (e) => e instanceof VideoError && /usage: cli\.js video/.test(e.message), argv.join(" "));
   }
@@ -93,6 +93,16 @@ test("a window and the screen together are refused", async (t) => {
   const helper = fakeHelper(t, RECORDS_UNTIL_SIGINT);
   const system = fakeSystem(helper);
   await assert.rejects(recordVideo(out(helper), { window: 7, screen: true }, system), VideoError);
+  assert.deepEqual(system.calls, []);
+});
+
+test("a length that isn't a finite number of seconds above 0 is refused, before the helper is built", async (t) => {
+  const helper = fakeHelper(t, RECORDS_UNTIL_SIGINT);
+  const system = fakeSystem(helper);
+  for (const seconds of [Infinity, NaN, 0, -1]) {
+    await assert.rejects(recordVideo(out(helper), { seconds }, system).then((video) => video.stop()),
+      (e) => e instanceof VideoError && e.message.endsWith(`not ${seconds}`), String(seconds));
+  }
   assert.deepEqual(system.calls, []);
 });
 
@@ -562,8 +572,8 @@ test("the helper refuses arguments it can't use, with its usage, and a video it 
   { skip: (!hasDeveloperTools && "no developer tools") || (before15 && "the helper needs macOS 15"), timeout: 300000 }, async () => {
   const { execFile } = require("node:child_process");
   const binary = await require("../tools.js").helperBinary(path.join(__dirname, "..", "video.swift"));
-  const fails = (args) => new Promise((resolve) => execFile(binary, args, (error, stdout, stderr) => resolve({ error, stderr })));
-  for (const args of [[], ["record"], ["record", "a.mov", "window", "x", "3"], ["record", "a.mov", "screen", "0"], ["record", "a.mov", "tab", "3"],
+  const fails = (args) => new Promise((resolve) => execFile(binary, args, { timeout: 30000 }, (error, stdout, stderr) => resolve({ error, stderr })));
+  for (const args of [[], ["record"], ["record", "a.mov", "window", "x", "3"], ["record", "a.mov", "screen", "0"], ["record", "a.mov", "screen", "Infinity"], ["record", "a.mov", "tab", "3"],
     ["frame", "a.mov", "x", "a.png"], ["frame", "a.mov", "1"]]) {
     const failure = await fails(args);
     assert.equal(failure.error?.code, 1, args.join(" "));

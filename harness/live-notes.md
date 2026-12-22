@@ -533,6 +533,9 @@ JUCE says the mouse was dragged (ADR-0025).
   display from idle sleep while it records. A display put to sleep on purpose (`pmset
   displaysleepnow`) still sleeps, up to about a second late, and the video freezes from then
   on, a freeze that `harness/checks/video-record.js` catches by comparing frames.
+- `recordVideo` and `cli.js video --seconds` refuse a length that isn't a finite number of
+  seconds above 0, and so does `video.swift`. The helper took `Infinity`, and only a stop
+  would have ended that recording.
 - `remote.sh` runs a folder beside the clone or one level down, in git or not. It refuses a
   folder that isn't a repo but holds one, a bare one too, here or on the remote, because its
   sync would delete, on the remote, the repos that this Mac's folder doesn't have. Outside git

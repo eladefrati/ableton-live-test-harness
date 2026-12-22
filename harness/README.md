@@ -317,7 +317,7 @@ projects whose checks it runs beside it.
   display that sleeps leaves the video on its last picture. The recording stops at the first
   of these:
 
-  - after `seconds` (10 minutes if not given)
+  - after `seconds`, a finite number above 0 (10 minutes if not given)
   - on `stop()`
   - when the run's process ends, however it ends
   - when the run's stderr is a pipe or a socket, once nothing reads it any more, as when the
