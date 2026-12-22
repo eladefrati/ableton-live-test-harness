@@ -170,6 +170,26 @@ test("remote.sh takes a folder whose only repos are in folders the sync leaves a
   assert.ok(fs.existsSync(mac.at("there", "dev", "folder", "ran.txt")));
 });
 
+test("remote.sh refuses a folder that a sync leaves alone, however it is spelled, and leaves the remote's as it is", (t) => {
+  const mac = macs(t);
+  for (const name of ["node_modules", ".venv", "__pycache__", "logs"]) {
+    mac.write(mac.at("here", "dev", "folder", name, "here.txt"), "here");
+    mac.write(mac.at("there", "dev", "folder", name, "there.txt"), "there");
+  }
+  mac.write(mac.at("here", "dev", "node_modules", "package", "here.txt"), "here");
+  fs.symlinkSync(path.join("folder", "node_modules"), mac.at("here", "dev", "link"));
+  for (const folder of ["folder/node_modules", "folder/.venv", "folder/__pycache__", "folder/logs", "folder/Node_Modules",
+    "node_modules", "node_modules/package", "link"]) {
+    const ran = run(mac, folder, "true");
+    assert.equal(ran.status, 2, `${folder}: ${ran.stderr}`);
+    assert.match(ran.stderr, /^remote\.sh: .* is in a folder named .*, which is never synced/, folder);
+  }
+  assert.deepEqual(fs.readdirSync(mac.at("there", "dev")), ["folder"]);
+  for (const name of ["node_modules", ".venv", "__pycache__", "logs"]) {
+    assert.deepEqual(fs.readdirSync(mac.at("there", "dev", "folder", name)), ["there.txt"], name);
+  }
+});
+
 test("remote.sh refuses a folder that holds a git repo or a worktree without being one, and a path that isn't a folder's, and touches nothing on the remote", (t) => {
   const mac = macs(t);
   mac.repo("product", "format");

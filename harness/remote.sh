@@ -57,6 +57,21 @@ if [[ -z $host ]]; then
   exit 2
 fi
 
+# Prints why folder $1, which isn't in git, can't be synced, if it can't. $2 is the repos' folder.
+# Links are followed.
+folder_problem() {
+  emulate -L zsh
+  local folder=${1:A} root=${2:A} name
+  # What the sync of a folder leaves alone on the remote (sync), it would delete there when the
+  # sync starts inside it. In lower case, as a disk of macOS takes a name in either.
+  for name in ${(s:/:)${(L)folder#$root/}}; do
+    if [[ $name == (.venv|node_modules|__pycache__|logs) ]]; then
+      print -r -- "$1 is in a folder named $name, which is never synced"
+      return
+    fi
+  done
+}
+
 # ".", "..", an empty name, or a folder that holds repos would sync (and --delete) a parent of
 # a repo on the remote, such as all of its repos, its home, or the other repos of a product. A
 # folder is one or two names down, so that no other path reaches a --delete sync; a worktree,
@@ -89,6 +104,11 @@ elif (( $#parts > 2 )); then
   print -u2 "remote.sh: <repo> must be a folder name in $root, one level down (product/repo), or a worktree's path there, got: $repo"
   exit 2
 elif [[ ! -e $root/$repo/.git ]]; then
+  problem=$(folder_problem "$root/$repo" "$root")
+  if [[ -n $problem ]]; then
+    print -u2 "remote.sh: $problem"
+    exit 2
+  fi
   # Folders the sync leaves alone aren't looked in. The last slash has find follow a link.
   held=$(find "$root/$repo/" \( -name .venv -o -name node_modules -o -name __pycache__ \) -prune \
     -o -name .git -print -quit)
