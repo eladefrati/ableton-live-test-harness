@@ -323,6 +323,33 @@ mouse-down (ADR-0024).
   right-click's helper had returned. The plug-in, counting from the right-click's press,
   measured its menu open 0.44 to 0.54 s longer than that.
 
+Measured in Live 13.0b32 on macOS 26.7.3, on an Intel Mac with 12 logical cores at 2 pixels
+per point, on a plain Cocoa view that calls `popUpContextMenu` from its right mouse-down
+(`checks/context-menu.js`):
+
+- The menu opened as on the JUCE editor: a window of Live's at layer 101, 79 x 82 points for
+  three rows, its corner 1 point right of the point and 6 above it.
+- A parameter the plug-in set as it opened the menu read back over OSC 0.5 s later, with the
+  menu still open.
+- Escape was posted about 120 to 260 ms past holds of 500, 1000 and 2000 ms, counted from
+  when the right-click's helper had returned: about 120 to 140 ms in the holds measured with
+  a load average of 3 to 4, and more with one of 7 to 9. No hold was measured on an idle
+  Mac. The plug-in, counting from its right mouse-down to the return of `popUpContextMenu`,
+  measured its menu open about 430 to 500 ms longer than that.
+- After a right-click that opened no menu, `contextMenu` refused 2 s later, and the Escape it
+  then typed, with no menu open, changed nothing. The plug-in's window stayed open, no dialog
+  opened, and the set kept its tracks, its selected track and its stopped transport.
+- Another app brought to the front closed the open menu, with no row picked. `close-menu` run
+  after that exits 1, saying that the menu isn't open. `contextMenu` with `hold` then types
+  its Escape, which brings Live back to the front and changed nothing, and throws the same.
+  `close-menu` timed to run as the other app took the front, 38 times at times 10 to 50 ms
+  apart, either posted Escape with Live still frontmost or found the menu gone. It never
+  found the menu open with Live no longer frontmost. Nor did it with Live suspended
+  (SIGSTOP) while its menu was open: another app brought to the front took the menu off
+  the screen all the same, and `close-menu` said that it isn't open. Once Live ran again it
+  had no menu, and no row was picked. So `close-menu`'s refusal for Live not frontmost
+  wasn't seen in Live.
+
 ### File drags out of a plug-in's window
 
 Measured in Live 13.0b30 on macOS 26.7.3, on an Intel Mac at 2 pixels per point, on a JUCE

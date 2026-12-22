@@ -252,7 +252,8 @@ projects whose checks it runs beside it.
     Escape and waits 2 s at most for the menu to go (`close-menu`). It resolves with
     `{openMs}`, the time from that return to the Escape, which a busy Mac makes longer than
     `hold`: a menu first seen after that time is closed at once. A menu that closed during
-    the hold fails the call. Stop during the hold ends it at once and closes the menu.
+    the hold fails the call, as one does that another app closed by coming to the front
+    (`live-notes.md`). Stop during the hold ends it at once and closes the menu.
   - `drag(name, {up, right})` turns a control (ADR-0013). Plug-in windows are mainly what
     dragging is for, as Live's own devices are set over OSC. It makes one move only, and a
     held drag throws.
@@ -575,13 +576,18 @@ projects whose checks it runs beside it.
   installs it in the user's Components folder. `auval -v` must validate it. Live lists a new
   plug-in only after a start, so the check relaunches Live on the empty set, and refuses an
   open set the harness didn't make. A right-click on the editor's left half opens a menu
-  whose rows set the parameter Pick. The plug-in counts the right-clicks it receives and the
-  menus it opens, and measures how long each menu was open, in parameters the check reads
-  over OSC. `press` with `{right: true}` must open the menu and leave it open. `contextMenu`
-  must set Pick to each row by its text, refuse a text no row reads, and with `hold` keep
-  the menu open for its time and pick nothing. At the end, after a failure too, the check
+  whose rows set the parameter Pick, and one on its right half opens nothing. The plug-in
+  counts the right-clicks it receives and the menus it opens, and measures how long each menu
+  was open, in parameters the check reads over OSC. `press` with `{right: true}` must open
+  the menu and leave it open. `contextMenu` must set Pick to each row by its text, refuse a
+  text no row reads, and with `hold` keep the menu open for its time and pick nothing. On
+  the half that opens no menu it must be refused, and the Escape it then types must change
+  nothing in Live. Another app brought to the front must close the open menu, picking
+  nothing: the helper's `close-menu` must then exit 1, and `contextMenu` with `hold` must be
+  refused and bring Live back to the front. At the end, after a failure too, the check
   removes the plug-in and relaunches Live on the empty set, so that Live lists it no more.
-  It takes the pointer, so it runs only on the click host.
+  It takes the pointer, so it runs only on the click host, brings Live and the Finder to the
+  front, and takes about 120 s.
 - `checks/video-record.js [--out <folder>]`: checks `video.js` and its helper in Live. It
   plays Live, so that its window changes, and makes these videos:
 

@@ -8,10 +8,10 @@
 // plug-in only after a start, so the check relaunches Live on the harness's empty set
 // (relaunch.js), which discards the open set: it refuses unless Live isn't running or the open
 // set is one the harness made. It then loads the plug-in onto a new audio track and opens its
-// window. A right-click on the editor's half Menu opens a menu whose rows Alpha, Beta and
-// Gamma set the parameter Pick. The plug-in counts the right-clicks it receives and the menus
-// it opens, and measures how long each menu was open, in parameters of its own. Every case
-// reads those from Live over OSC.
+// window. The editor has two halves: a right-click on Menu opens a menu whose rows Alpha,
+// Beta and Gamma set the parameter Pick, and a right-click on No menu opens nothing. The
+// plug-in counts the right-clicks it receives and the menus it opens, and measures how long
+// each menu was open, in parameters of its own. Every case reads those from Live over OSC.
 //
 // The cases:
 //   - press with { right: true } opens the menu as a new window of Live's above layer 0 and
@@ -23,17 +23,27 @@
 //   - contextMenu with { hold } keeps the menu open that long, at two lengths, closes it and
 //     picks nothing. The Escape must come no earlier than the hold and at most LATE_MS after
 //     it, and the plug-in must have measured its menu open at least as long.
+//   - contextMenu on No menu, with a row's text and with { hold }, is refused, since no menu
+//     opened, after the right-click reached the editor. The Escape typed for a menu that might
+//     have opened late changes nothing: the plug-in's window stays open, no dialog opens, and
+//     the set keeps its tracks and its selected track.
+//   - Another app brought to the front closes the open menu, picking nothing, so the helper's
+//     close-menu then exits 1, saying that the menu isn't open. contextMenu with { hold }, the
+//     other app brought forward during the hold, is refused the same way; the Escape it then
+//     types brings Live back to the front and changes nothing.
 //
 // It takes the pointer, so it runs only on the click host ("clickHost" in
-// harness/local.json), and it brings Live to the front. At the end, after a failure too, the
-// track is deleted, the plug-in is removed from the Components folder and Live is relaunched
-// on the harness's empty set, so that it lists the plug-in no more. A run that is killed
-// still removes the plug-in, but leaves Live as it was, listing it. Exits 1 on failure.
+// harness/local.json), and it brings Live, and for its last cases the Finder, to the front. At
+// the end, after a failure too, the track is deleted, the plug-in is removed from the
+// Components folder and Live is relaunched on the harness's empty set, so that it lists the
+// plug-in no more. A run ended by SIGINT, SIGTERM or SIGHUP still removes the plug-in, but
+// leaves Live as it was, listing it. Exits 1 on failure.
 //
 //   node harness/checks/context-menu.js
 
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
+const tools = require("../tools.js");
 const mac = require("../macos.js");
 const { connect } = require("../live.js");
 const { auParameters } = require("../plugin.js");
@@ -59,6 +69,8 @@ const SETTLE_MS = 5000;
 const LATE_MS = 1500;
 // How long the registrar may take to list a component just installed.
 const LISTED_MS = 20000;
+// The app brought to the front over Live. It always runs.
+const OTHER_APP = "com.apple.finder";
 const ESCAPE = "key code 53";
 
 // `look`'s first truthy value, asked every `every` ms for up to `ms`, or its last.
@@ -140,6 +152,22 @@ const noMenuLeft = async (rig) => ((await opened(rig)).length ? ["a window the c
 // The promise's error message, or null if it resolved.
 const rejection = (promise) => promise.then(() => null, (error) => error.message);
 
+async function bringForward(id) {
+  await mac.osascript(`tell application id "${id}" to activate`);
+  if (!(await until(async () => (await mac.frontmostApp().catch(() => "")) === id, 3000))) throw new Error(`${id} didn't come to the front`);
+}
+
+// Runs the helper as a run with no border does, with no click token: { status, stderr }.
+function runHelper(rig, args) {
+  const env = { ...process.env };
+  delete env.HARNESS_COMPUTER_USE_TOKEN;
+  return new Promise((resolve) => {
+    execFile(rig.helper, args.map(String), { env }, (error, stdout, stderr) => {
+      resolve({ status: error ? error.code ?? error.signal : 0, stderr: stderr.trim() });
+    });
+  });
+}
+
 const CASES = [
   {
     name: "press with { right: true } opens the menu as a new window of Live's above layer 0 and leaves it open; Escape closes it, picking nothing",
@@ -201,7 +229,90 @@ const CASES = [
       ].filter(Boolean);
     },
   })),
+  ...[["Alpha", "Not chosen"], [{ hold: 500 }, "Not held"]].map(([what, refusal]) => ({
+    name: `contextMenu with ${JSON.stringify(what)} on a control that opens no menu is refused once the right-click was received, and the Escape typed then changes nothing`,
+    async run(rig) {
+      const before = await read(rig);
+      const set = await setState(rig);
+      const error = await rejection(rig.editor.contextMenu("No menu", what));
+      const wanted = `No menu opened over No menu. ${refusal}`;
+      const { failed } = await settled(rig, before, { menus: 0 });
+      const after = await setState(rig);
+      const shown = await rejection(rig.editor.locate());
+      return [
+        error !== wanted && `it ${error === null ? "resolved" : `threw "${error}"`}, not "${wanted}"`,
+        ...failed,
+        shown !== null && `the plug-in's window isn't on screen: ${shown}`,
+        JSON.stringify(after) !== JSON.stringify(set) && `the set went from ${JSON.stringify(set)} to ${JSON.stringify(after)}`,
+        ...(await noMenuLeft(rig)),
+      ].filter(Boolean);
+    },
+  })),
+  {
+    name: "another app brought to the front closes the open menu, picking nothing, and the helper's close-menu then exits 1, saying that the menu isn't open",
+    async run(rig) {
+      const before = await read(rig);
+      await rig.editor.press("Menu", { right: true });
+      const [menu] = await until(async () => { const found = await opened(rig); return found.length ? found : null; }, MENU_WAIT_MS) ?? [];
+      if (!menu) return ["no window opened"];
+      let ended, listed;
+      try {
+        await bringForward(OTHER_APP);
+        listed = (await opened(rig)).some((window) => window.id === menu.id);
+        ended = await runHelper(rig, ["close-menu", menu.id, Date.now()]);
+      } finally {
+        await mac.activate();
+        if ((await opened(rig)).length) await mac.typeInLive(ESCAPE);
+      }
+      const wanted = `The menu ${menu.id} isn't open`;
+      return [
+        listed && `the menu was still on screen with ${OTHER_APP} in front`,
+        (ended.status !== 1 || ended.stderr !== wanted) && `close-menu exited ${ended.status} with "${ended.stderr}", not 1 with "${wanted}"`,
+        ...(await settled(rig, before, { menus: 1 })).failed,
+        ...(await noMenuLeft(rig)),
+      ].filter(Boolean);
+    },
+  },
+  {
+    name: "contextMenu with { hold }, another app brought to the front during the hold, is refused, since the menu has closed, and brings Live back to the front, changing nothing",
+    async run(rig) {
+      const before = await read(rig);
+      const set = await setState(rig);
+      const held = rejection(rig.editor.contextMenu("Menu", { hold: 3000 }));
+      let error, front;
+      try {
+        if (!(await until(async () => (await opened(rig)).length > 0, 2 * MENU_WAIT_MS))) return ["no window opened", await held].filter(Boolean);
+        await bringForward(OTHER_APP);
+      } finally {
+        error = await held;
+        front = await mac.isFrontmost();
+        await mac.activate();
+      }
+      const { failed } = await settled(rig, before, { menus: 1 });
+      const after = await setState(rig);
+      const shown = await rejection(rig.editor.locate());
+      return [
+        !/ failed: The menu \d+ isn't open$/.test(error ?? "") && `it ${error === null ? "resolved" : `threw "${error}"`}, not that the menu isn't open`,
+        !front && "Live wasn't in front once the call had ended",
+        ...failed,
+        shown !== null && `the plug-in's window isn't on screen: ${shown}`,
+        JSON.stringify(after) !== JSON.stringify(set) && `the set went from ${JSON.stringify(set)} to ${JSON.stringify(after)}`,
+        ...(await noMenuLeft(rig)),
+      ].filter(Boolean);
+    },
+  },
 ];
+
+// What an Escape typed into Live might change: the set's tracks, the selected one, the
+// transport, and whether a dialog is open.
+async function setState(rig) {
+  return {
+    tracks: (await rig.live.query("/live/song/get/track_names")).join(", "),
+    selected: (await rig.live.query("/live/view/get/selected_track"))[0],
+    playing: await rig.live.get("song", "is_playing"),
+    dialog: await rig.live.dialog(),
+  };
+}
 
 async function main() {
   if (hostname() !== readClickHost()) {
@@ -211,6 +322,7 @@ async function main() {
     console.log(failed.length ? `FAIL: ${name}: ${failed.join("; ")}` : `PASS: ${name}`);
     if (failed.length) process.exitCode = 1;
   };
+  const helper = await tools.helperBinary(path.join(HARNESS, "device-ui.swift"));
   await requireDisposableSet();
   // The plug-in goes whatever ends the run, a signal too.
   process.on("exit", () => plugin.remove());
@@ -237,7 +349,7 @@ async function main() {
       if (missing.length) throw new Error(`Live lists no ${missing.join(", ")} for ${plugin.NAME}`);
       editor = await openPluginWindow(live, { track, device, size: plugin.EDITOR.size, controls: plugin.EDITOR.controls });
       await editor.locate();
-      const rig = { live, track, device, indices, editor, windows: new Set((await liveWindows()).map((window) => window.id)) };
+      const rig = { live, track, device, indices, editor, helper, windows: new Set((await liveWindows()).map((window) => window.id)) };
       const start = await read(rig);
       if (start.pick !== NONE) throw new Error(`${PICK} reads ${start.pick} in a plug-in just loaded, not ${NONE}`);
       for (const test of CASES) {

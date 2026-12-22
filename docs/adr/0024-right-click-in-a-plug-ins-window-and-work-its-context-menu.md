@@ -74,6 +74,8 @@ run fails stays open over a shared Live for whoever uses it next.
 - `harness/checks/editor-guards.js` runs the right-click through the cases of a click. No Mac
   has a plug-in with a native context menu by default, so `harness/checks/context-menu.js`
   builds one, installs it for its run, and proves `contextMenu` in Live on it.
-- Not checked in Live: `close-menu` refusing with Live not frontmost, a menu read from the
-  screen under harness-computer-use's border and pill, Escape after a right-click that opened
-  no menu, and how long a hold takes on a Mac that isn't busy.
+- Not checked in Live: a menu read from the screen under harness-computer-use's border and
+  pill; how long a hold takes on an idle Mac, since it was measured with load averages of 3
+  and more; and `close-menu` refusing a menu that is open with Live not frontmost, since
+  another app brought to the front takes the menu off the screen, and `close-menu` then
+  refuses it as not open (`harness/live-notes.md`).
