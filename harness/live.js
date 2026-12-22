@@ -240,6 +240,14 @@ class Live {
     return rows(await this.query("/live/song/get/track_data", 0, -1, ...properties.map((p) => `track.${p}`)), properties.length);
   }
 
+  // Selects a track and reads the selection back, since Live can leave it where it was, or
+  // select another track, with no error (live-notes.md). Throws if another track is selected.
+  async selectTrack(track) {
+    this.set("view", "selected_track", track);
+    const selected = await this.get("view", "selected_track");
+    if (selected !== track) throw new LiveError(`Track ${track} could not be selected: track ${selected} is`);
+  }
+
   // Adds a track at the end of the set, named `name`, with the devices Live's default track
   // template for its kind adds removed, so they can't alter what a test records. Resolves
   // with its index.

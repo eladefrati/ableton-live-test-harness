@@ -90,7 +90,7 @@ Checks on `harness/device-checks.js` take both flags without any code of their o
 
 For anything else in Live, look for what exists before writing code of your own.
 `harness/README.md` has the client (opening a saved set, listening for changes, raw OSC), and
-`docs/osc-api.md` has every address AbletonOSC answers (such as selecting a track).
+`docs/osc-api.md` has every address AbletonOSC answers (such as selecting a scene).
 
 If the project has no `tests/live/` yet, or the change needs a case it doesn't have,
 propose the case first. Once it is agreed, write it following

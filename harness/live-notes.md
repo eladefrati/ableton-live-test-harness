@@ -619,7 +619,10 @@ JUCE says the mouse was dragged (ADR-0025).
   `/live/view/get/selected_track`, and the Detail View still showed it (Live 12.4.16, in
   Arrangement view). The cause is not known.
   `/live/view/set/selected_device` on a device of the wanted track selected that track.
-  Read `get/selected_track` back after setting it. `/live/browser/load` reads the selected track back, and
+  It didn't happen in 41 selections in Live 13.0b32 (macOS 26, Intel Mac), in both views,
+  with a track armed, after recording on it and disarming it, and while recording. There an
+  index of -1 selected the last track, also with no error. `selectTrack()` sets the track,
+  reads it back, and throws when another is selected. `/live/browser/load` reads the selected track back, and
   refuses, loading nothing, when the track it selected isn't the selected one.
 - A value listener left on a parameter by an earlier session kept sending after its client
   was gone (`stop_listen` answered "Observer not connected"). Its updates arrive on

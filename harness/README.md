@@ -13,8 +13,9 @@ projects whose checks it runs beside it.
   `sync()` to wait until Live has handled them. Any address in
   [osc-api.md](../docs/osc-api.md) works through `query(address, ...args)` (resolves with
   the reply's arguments) and `send(address, ...args)`, or `get(object, property, ...indices)`
-  and `set(...)` for `/live/<object>/get|set/<property>`: `live.set("view",
-  "selected_track", 1)` selects track 1. `on(address, fn)` calls `fn(args)` for every message
+  and `set(...)` for `/live/<object>/get|set/<property>`: `live.set("song",
+  "tempo", 97)` sets the tempo. `selectTrack(track)` selects a track, reads the selection back,
+  and throws if Live selected another. `on(address, fn)` calls `fn(args)` for every message
   on that address, such as the values a `/live/.../start_listen/...` sends. A listener sends
   its first value at once on the `get` address and nothing on the `start_listen` one, so call
   `on` for the `get` address and start the listener with `send`, not `query`. `off(address)`

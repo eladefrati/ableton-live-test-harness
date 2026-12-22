@@ -285,6 +285,21 @@ test("createTrack refuses a kind other than midi and audio, sending nothing", ()
   });
 });
 
+test("selectTrack selects the track, and throws when Live leaves the selection where it was", async () => {
+  // The track selected, and whether Live takes a new selection.
+  const view = { selected: 0, takes: true };
+  await withFake({
+    "/live/view/set/selected_track": ([track]) => { if (view.takes) view.selected = track; return []; },
+    "/live/view/get/selected_track": () => [["/live/view/get/selected_track", view.selected]],
+  }, async (live) => {
+    await live.selectTrack(2);
+    assert.equal(view.selected, 2);
+    view.takes = false;
+    await assert.rejects(live.selectTrack(1), (error) => error instanceof LiveError
+      && error.message === "Track 1 could not be selected: track 2 is");
+  });
+});
+
 test("trackData groups one reply's values by track", () => withFake({
   "/live/song/get/track_data": (args) => [["/live/song/get/track_data", ...(args.join(" ") === "0 -1 track.name track.arm" ? ["a", false, "b", true] : [])]],
 }, async (live) => {

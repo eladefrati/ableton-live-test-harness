@@ -20,10 +20,6 @@ dropped.
   (`arm`, `playing_slot_index`) is untested. AbletonOSC answers nil for a property that doesn't apply, but that is
   proven only for `fold_state` on a MIDI track. Add a fixture set holding a group track, saved
   from Live as `harness/sets/empty.als` was, and a check that runs both on it.
-- **A selection setter that checks.** `/live/view/set/selected_track` can leave the selection
-  unchanged with no error (`harness/live-notes.md`), and `send` waits for nothing. Add a
-  `selectTrack()` to `harness/live.js` that sets the track, reads `/live/view/get/selected_track` back and
-  throws on a mismatch.
 - **A `--build <file>` flag for `harness/device-checks.js`.** A project can name the build to load
   only in code, through the `build` option of `main()`. The command line takes just `--keep` and
   `--tempo`. Add `--build <file>`, a file name in the project's builds folder used instead of the
