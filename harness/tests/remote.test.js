@@ -500,6 +500,15 @@ test("remote.sh gives the command its PATH when the remote's .zshenv sets anothe
   assert.equal(ran.status, 7, ran.stderr);
 });
 
+test("remote.sh finds a command that the remote's .zshenv defines as a function or an alias", (t) => {
+  const mac = macs(t);
+  mac.write(mac.at("there", ".zshenv"), "a-function() { return 8 }\nalias an-alias='sh -c \"exit 9\"'\n");
+  for (const [command, status] of [["a-function", 8], ["an-alias", 9]]) {
+    const ran = run(mac, "ableton-live-test-harness", command);
+    assert.equal(ran.status, status, `${command}: ${ran.stderr}`);
+  }
+});
+
 test("remote.sh run while another run's command goes on copies and runs nothing, names that run, and runs once it has ended", async (t) => {
   const mac = macs(t);
   mac.repo("project");

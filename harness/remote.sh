@@ -237,13 +237,15 @@ remote_env="$remote_path; export LIVE_HARNESS=\$HOME/${(q)remote_root}/${(q)harn
 
 # The words of the command, each quoted so it reaches the remote's shell intact. The exit keeps
 # that shell until the command ends, as lockf gives 70 for a command that a signal ended, and the
-# shell 128 and the signal's number. That shell runs with -f, as reading ~/.zshenv again could
-# undo the PATH of remote_env.
-remote_command="[[ \"\$(<~/${(q)lock_folder}/run)\" == ${(q)run_name} ]] || { print -u2 'remote.sh: another run has begun since; the command was not run'; exit 75; }
+# shell 128 and the signal's number. That shell reads ~/.zshenv itself, for the functions and
+# aliases set there, so remote_env comes after it, as that file can set PATH too.
+remote_command="$remote_env
+[[ \"\$(<~/${(q)lock_folder}/run)\" == ${(q)run_name} ]] || { print -u2 'remote.sh: another run has begun since; the command was not run'; exit 75; }
 print -r -- ${(q)run_name} > ~/${(q)lock_folder}/command
+cd ~/${(q)remote_root}/${(q)repo} || exit
 ${(j: :)${(q)@}}; exit \$?"
 run_status=0
-ssh "$host" "$remote_env; cd ~/${(q)remote_root}/${(q)repo} && lockf -k -t 0 ~/${(q)lock_folder}/command.lock /bin/zsh -f -c ${(q)remote_command}" || run_status=$?
+ssh "$host" "lockf -k -t 0 ~/${(q)lock_folder}/command.lock /bin/zsh -c ${(q)remote_command}" || run_status=$?
 
 # Move the run's logs here, after a failed run too, if the remote has any. Logs that can't be
 # moved stay on the remote, where the sync leaves them alone, and come back after the next run.
