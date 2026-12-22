@@ -14,13 +14,6 @@ dropped.
   (`arm`, `playing_slot_index`) is untested. AbletonOSC answers nil for a property that doesn't apply, but that is
   proven only for `fold_state` on a MIDI track. Add a fixture set holding a group track, saved
   from Live as `harness/sets/empty.als` was, and a check that runs both on it.
-- **A wait after a drag after a click's release, before the helper ends.** `clickDrag` in
-  `harness/device-ui.swift` (ADR-0022) posts the click's release with no wait after it. Stop, an
-  ending signal, or a window over the drag's point right after the release ends the helper within
-  milliseconds, and a mouse event posted as the last thing a program does is lost
-  (`harness/live-notes.md`), so the button may be left held. The timed double-click waits 100 ms
-  in that case (`afterFirstRelease`). Give `clickDrag` the same wait, and add a `pointer-guards.js`
-  case where Stop comes at the pointer move after the click.
 - **Where a drag on a plug-in's editor spends its time.** A drag through the harness on a
   plug-in's editor took about 2 s (Live 13.0b30, macOS 26, Intel Mac), and which step takes it
   isn't known. Time the steps, then record the cause in `harness/live-notes.md` or shorten it.

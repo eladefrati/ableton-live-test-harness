@@ -722,6 +722,7 @@ func requireGap(_ ms: Double) {
 func stoppedAfterClick(_ why: String) -> Never {
     let released = release()
     obeySignal()
+    afterFirstRelease()
     let click = clickedAt ?? .zero
     let did = released.map { ", and the helper released the button at \($0.x), \($0.y)" } ?? ""
     FileHandle.standardError.write(Data("\(why)\(did), after the click at \(click.x), \(click.y): the click had happened, the drag hadn't\n".utf8))
@@ -746,7 +747,8 @@ func clickDrag(_ id: Int, click: CGPoint, gapMs: Double, _ point: CGPoint, by de
     post(.leftMouseDown, click)
     usleep(70_000)
     // The release without buttonUp's wait, which would eat into the gap; the drag's events
-    // that follow keep it from being the helper's last.
+    // that follow keep it from being the helper's last, and a helper that ends before them
+    // waits first (afterFirstRelease).
     guard let up = held else { fail("The click's button isn't held") }
     up.location = click
     up.post(tap: .cghidEventTap)
@@ -796,11 +798,12 @@ func requireDouble(_ ms: Double, _ offset: CGVector, _ clicks: Double) {
     guard clicks == 1 || clicks == 2 else { fail("A double-click's second press carries click count 1 or 2, not \(clicks)") }
 }
 
-// A timed double-click posts its first release with no wait after it (timedDouble). A helper
-// that ends soon after that release, with no button-up of its own to wait after, waits here
-// first, since a mouse event posted as the last thing a program does is lost (live-notes.md).
+// A timed double-click and a click-drag post their first release with no wait after it
+// (timedDouble, clickDrag). A helper that ends soon after that release, with no button-up of
+// its own to wait after, waits here first, since a mouse event posted as the last thing a
+// program does is lost (live-notes.md).
 func afterFirstRelease() {
-    if firstClickAt != nil { usleep(100_000) }
+    if firstClickAt != nil || clickedAt != nil { usleep(100_000) }
 }
 
 // Ends a timed double-click that Stop caught after its first click, before its second press:

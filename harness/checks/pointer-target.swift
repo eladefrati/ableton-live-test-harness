@@ -2,8 +2,8 @@
 // that takes clicks without taking the front.
 //
 //   pointer-target <x> <y> <w> <h> [--cover] [--return] [--stop <file>] [--stop-at-drag <file>]
-//                  [--signal <name>] [--signal-at-drag <name>] [--signal-parent <name>]
-//                  [--freeze move|down]
+//                  [--stop-after-click <file>] [--signal <name>] [--signal-at-drag <name>]
+//                  [--signal-parent <name>] [--freeze move|down]
 //                                     at that rectangle, in points from the screen's top left
 //   pointer-target --under <title>    at the rectangle of the window of that title, under it
 //
@@ -22,7 +22,8 @@
 // as Stop on harness-computer-use's pill removes a run's click token, with --signal it
 // sends the signal of that name to the process that posted the event, and with
 // --signal-parent to that process's parent alone, the run that started it. With
-// --stop-at-drag it removes <file> at a drag event, and with --signal-at-drag it sends the
+// --stop-at-drag it removes <file> at a drag event, with --stop-after-click at the first
+// pointer move after a button-up, and with --signal-at-drag it sends the
 // signal of that name to the process that posted the first drag event. Having removed <file>,
 // signalled the parent, or sent the process that posted the event SIGUSR2, the signal of
 // Stop's last resort, it prints {"stopped": <when, in ms>}, after the line of the event it did
@@ -62,6 +63,7 @@ final class Pad: NSView {
     var onMove: ((CGEvent) -> Void)?
     var onDown: ((CGEvent) -> Void)?
     var onDrag: ((CGEvent) -> Void)?
+    var onUp: (() -> Void)?
     var returnsPointer = false
     var pressed = CGPoint.zero
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -75,7 +77,10 @@ final class Pad: NSView {
         if let posted = event.cgEvent { onDrag?(posted) }
         if returnsPointer { CGWarpMouseCursorPosition(pressed) }
     }
-    override func mouseUp(with event: NSEvent) { report("up", event) }
+    override func mouseUp(with event: NSEvent) {
+        report("up", event)
+        onUp?()
+    }
     override func mouseMoved(with event: NSEvent) {
         report("move", event)
         onFirstMove?()
@@ -145,7 +150,7 @@ func value(_ name: String) -> String? {
     defer { options.removeSubrange(index...index + 1) }
     return options[index + 1]
 }
-let (token, dragToken) = (value("--stop"), value("--stop-at-drag"))
+let (token, dragToken, afterClickToken) = (value("--stop"), value("--stop-at-drag"), value("--stop-after-click"))
 func stop(_ token: String?) {
     guard let token, unlink(token) == 0 else { return }
     printJSON(["stopped": now()])
@@ -184,7 +189,7 @@ if options.count == 2, options[0] == "--under" {
 } else {
     let numbers = options.compactMap { Double($0) }
     guard options.count == 4, numbers.count == 4
-    else { fail("usage: pointer-target <x> <y> <w> <h> [--cover] [--return] [--stop <file>] [--stop-at-drag <file>] [--signal <name>] [--signal-at-drag <name>] [--signal-parent <name>] [--freeze move|down] | --under <title>") }
+    else { fail("usage: pointer-target <x> <y> <w> <h> [--cover] [--return] [--stop <file>] [--stop-at-drag <file>] [--stop-after-click <file>] [--signal <name>] [--signal-at-drag <name>] [--signal-parent <name>] [--freeze move|down] | --under <title>") }
     rect = CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3])
 }
 
@@ -201,7 +206,13 @@ pad.onDown = { posted in
     }
     if freezeAt == "down" { freeze(posted) }
 }
-pad.onMove = { posted in if freezeAt == "move" { freeze(posted) } }
+// Whether a button-up has come: the next pointer move is the one after a click.
+var clicked = false
+pad.onUp = { clicked = true }
+pad.onMove = { posted in
+    if freezeAt == "move" { freeze(posted) }
+    if clicked { stop(afterClickToken) }
+}
 pad.onDrag = { posted in
     stop(dragToken)
     let poster = pid_t(posted.getIntegerValueField(.eventSourceUnixProcessID))

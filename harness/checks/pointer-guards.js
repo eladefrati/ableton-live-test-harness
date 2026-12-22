@@ -36,7 +36,10 @@
 //     40 ms, shorter than the helper's wait after a click's release. One whose drag would end off the screen
 //     is refused before the pointer moves. Stop at the click lets the click complete and
 //     posts nothing more, and Stop during the drag's hold ends it as a held drag's; the helper
-//     exits 4 either way, saying what had happened.
+//     exits 4 either way, saying what had happened. Stop at the pointer move after the click
+//     posts nothing more either, and the helper, which posted the click's release with no wait
+//     after it, ends no sooner than half its wait after a button-up (50 ms) after that release
+//     reached the window.
 //   - A helper started after Stop, which removes the token, posts nothing, for a click or for
 //     a drag. So does a helper whose token's folder is gone (for a drag too) or can't be
 //     written to, or whose token can't be read. Each says which.
@@ -301,6 +304,9 @@ const LONG_GAP_MS = 1500;
 const doubleEvents = (x, y, dx, dy, clicks) => [{ type: "down", x, y, clicks: 1 }, { type: "up", x, y, clicks: 1 },
   { type: "down", x: x + dx, y: y + dy, clicks }, { type: "up", x: x + dx, y: y + dy, clicks }];
 const firstOfDouble = new RegExp(`^${literal(BY_STOP)}, after the first click of the double-click at [\\d.]+, [\\d.]+: that click had happened$`);
+// How long the helper waits after a button-up before it may end, since a mouse event posted as
+// the last thing a program does is lost (device-ui.swift).
+const RELEASE_WAIT_MS = 100;
 // How far from its wait apart the first button-up and the second press may reach the target,
 // for a drag after a click and a timed double-click, as for a held drag's pause.
 const GAP_SLACK_MS = 50;
@@ -338,7 +344,8 @@ const PAUSE_STOP_MS = PAUSE_MS / 4;
 // events must reach the target, at the least and at the most, and how soon after the first
 // the button-up must, where Stop or a signal comes at that event. A drag after a click's
 // (ADR-0022) and a timed double-click's (ADR-0023) may say how far apart the first button-up
-// and the second press must reach it.
+// and the second press must reach it. A case may also say how long after the last button-up
+// reached the target the helper may end, at the least.
 const CASES = [
   {
     name: "a click reaches the target",
@@ -706,6 +713,20 @@ const CASES = [
     stderr: afterClick(""),
     events: clicked,
   },
+  // The helper posts the click's release with no wait after it, then the move the target stops
+  // the run at. It must still give that release its wait before it ends: half of it here, which
+  // leaves a loaded machine room, as the release reaches the target a little after it is posted.
+  {
+    name: "Stop at the pointer move after a drag after a click's click: nothing more is posted, the helper ends as stopped, saying the click had happened and the drag hadn't, "
+      + "and not before the click's release has had its wait",
+    target: [...RECT, "--stop-after-click", TOKEN],
+    command: clickDrag,
+    status: HAPPENED,
+    stderr: afterClick(""),
+    endAfterUpMs: RELEASE_WAIT_MS / 2,
+    moves: (x, y) => [firstMove(x - 60, y - 40), { x: x - 60, y: y - 40 }, { x, y }],
+    events: clicked,
+  },
   {
     name: "Stop during the hold of a drag after a click: the button comes up at once, with no second move, and the helper ends as stopped, saying the first move had happened",
     target: [...RECT, "--stop-at-drag", TOKEN],
@@ -1035,8 +1056,8 @@ async function showTarget(binary, options) {
 // the helper's environment, and which the overlay is given as its run. Stop's last resort
 // signals the run, and kills one that doesn't end, so the check itself is never the run. For
 // each line of arguments it reads it starts the helper, prints the helper's pid and, once the
-// helper ends, how: its exit status (the signal, if one ended it) and what it wrote to
-// stderr. It ends when its input does. On the signal of Stop's last resort (SIGUSR2) it does
+// helper ends, how: its exit status (the signal, if one ended it), what it wrote to
+// stderr, and when it ended. It ends when its input does. On the signal of Stop's last resort (SIGUSR2) it does
 // as a run does. It passes the signal on to its helper and ends by itself once the helper
 // has. Given a third argument, it ignores the signal.
 const RUN = `
@@ -1050,7 +1071,7 @@ const RUN = `
   });
   require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
     helper = execFile(binary, JSON.parse(line), { env: { ...process.env, HARNESS_COMPUTER_USE_TOKEN: token } }, (error, stdout, stderr) => {
-      console.log(JSON.stringify({ status: error ? error.code ?? error.signal : 0, stderr: stderr.trim() }));
+      console.log(JSON.stringify({ status: error ? error.code ?? error.signal : 0, stderr: stderr.trim(), at: Date.now() }));
     });
     console.log(JSON.stringify({ helper: helper.pid }));
   });`;
@@ -1640,6 +1661,8 @@ async function failures(test, binaries) {
     // target (ADR-0022).
     const downs = seen.filter((event) => event.type === "down");
     const gap = downs.length === 2 ? downs[1].at - seen.find((event) => event.type === "up")?.at : undefined;
+    // How long after its last button-up reached the target the helper ended.
+    const endAfterUp = ended?.at - seen.findLast((event) => event.type === "up")?.at;
     const killed = run.endedAt() - stoppedAt;
     // How long after Stop the overlay went. When it went is read as a whole millisecond, up
     // to one before the moment itself, and the token went at a fraction of one, so the lower
@@ -1661,6 +1684,8 @@ async function failures(test, binaries) {
         && `the button-up reached the target ${upAfterDrag?.toFixed(1)} ms after the first drag event, over ${test.upAfterDragMs}`,
       test.gapMs && !(gap >= test.gapMs[0] && gap <= test.gapMs[1])
         && `the first button-up and the second press reached the target ${gap?.toFixed(1)} ms apart, not ${test.gapMs.join(" to ")}`,
+      test.endAfterUpMs !== undefined && !(endAfterUp >= test.endAfterUpMs)
+        && `the helper ended ${endAfterUp?.toFixed(1)} ms after its last button-up reached the target, under ${test.endAfterUpMs}: too soon for that button-up to be safe`,
       test.pausedMs && !(paused >= test.pausedMs[0] && paused <= test.pausedMs[1])
         && `the two drag events reached the target ${paused?.toFixed(1)} ms apart, not ${test.pausedMs.join(" to ")}`,
       held && `the button was left held, and ${held.released ? "has been released" : "could not be released"}`,

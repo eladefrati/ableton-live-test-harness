@@ -167,7 +167,9 @@ were measured on an Intel Mac, unless an entry says otherwise.
   the press (Live 12.4.25b2, macOS 26, Intel). Its wait is refused, before the pointer moves,
   unless it is whole ms from 1 to 2000. After the click, a window over the drag's point,
   a notification's cover included, refuses the drag at once, saying that the click had
-  happened.
+  happened. The helper posts the click's release with no wait after it, so that the wait
+  before the press stays whole. A helper that Stop, an ending signal or that refusal ends
+  before the drag's button-up waits 100 ms first, as after any button-up.
 - A timed double-click (ADR-0023) runs in Live's window after the Info View's check. On Auto
   Filter's Frequency, timed double-clicks at 120 ms 1.5 points right, 300 ms, 1500 ms with
   click count 1, and 40 ms 2 points up changed none of its parameters, and the helper
@@ -537,7 +539,12 @@ JUCE says the mouse was dragged (ADR-0025).
   with no overlay.
 - A mouse event posted as the last thing a program does is lost: a button-up posted just
   before exit left the button held, and with 100 ms between the post and the exit it came
-  up. `device-ui.swift` waits 100 ms after every button-up.
+  up. `device-ui.swift` waits 100 ms after every button-up. On an Intel Mac (macOS 26.7.3)
+  the loss didn't happen: a button-up posted 0, 0.3, 3 and 30 ms before a program's exit
+  reached a window of the check's own in all 120 runs, with and without a pointer move
+  posted after it, and so did a click's release in all 60 runs of a helper that ended up to
+  14 ms after the release reached the window, or up to 11 ms before it. The helper waits
+  all the same.
 - The window server doesn't list a window an app has just ordered front until the app's run
   loop has run, 50 to 70 ms after the loop starts. A click posted in between was refused
   with the window under it named as the window at the point.
