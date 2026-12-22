@@ -42,6 +42,12 @@ async function preferencesFolder(app) {
   return path.join(os.homedir(), "Library", "Preferences", "Ableton", `Live ${version}`);
 }
 
+// Live's own log (log.js). It is found here, not there, since sampleRate reads it and log.js
+// requires this file.
+async function liveLogFile() {
+  return path.join(await preferencesFolder(), "Log.txt");
+}
+
 const ARRAY = 0x30;
 // Primitive codes by their size in the values: bool, int32, string (u32 count and
 // UTF-16LE), 8 bytes (FileRef's OriginalFileSize). Other codes aren't read.
@@ -171,8 +177,7 @@ function parseSampleRate(text) {
 }
 
 async function sampleRate({ file } = {}) {
-  // Required here, not at the top, since log.js requires this file.
-  file = file || (await require("./log.js").liveLogFile());
+  file = file || (await liveLogFile());
   return { rate: parseSampleRate(fs.readFileSync(file, "utf8")), file };
 }
 
@@ -188,6 +193,6 @@ async function requireSampleRate(rate, options) {
 }
 
 module.exports = {
-  liveVersion, preferencesFolder, parseSchema, readSetting, parseRecordBitDepth, recordBitDepth,
+  liveVersion, preferencesFolder, liveLogFile, parseSchema, readSetting, parseRecordBitDepth, recordBitDepth,
   requireRecordBitDepth, describeDepth, parseSampleRate, sampleRate, requireSampleRate,
 };

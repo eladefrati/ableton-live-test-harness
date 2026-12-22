@@ -9,12 +9,7 @@
 // gen~ codebox that didn't compile) shows why.
 
 const fs = require("node:fs");
-const path = require("node:path");
-const { preferencesFolder } = require("./settings.js");
-
-async function liveLogFile() {
-  return path.join(await preferencesFolder(), "Log.txt");
-}
+const { liveLogFile } = require("./settings.js");
 
 // A time as Log.txt writes it: local, "YYYY-MM-DDTHH:MM:SS.mmm". Log lines carry
 // microseconds, and compare as strings with this.

@@ -9,9 +9,6 @@ dropped.
   are the first users. Build it when a project needs one.
 - **VST3 plug-ins.** `harness/plugin.js` handles Audio Unit effects only and refuses VST3, because
   reading a VST3 plug-in's parameter IDs needs a VST3 host.
-- **The circular require between `harness/settings.js` and `harness/log.js`.** `harness/log.js` requires
-  `harness/settings.js` for the preferences folder, so `sampleRate` in `harness/settings.js` requires
-  `harness/log.js` inside the function. Move one side so both can require at the top.
 - **A lock for `harness/remote.sh`.** Two runs at once can replace files under a running check. The
   rule in `harness/README.md` on who holds the remote's Live is the only guard.
 - **`harness/checks/plugin-record.js` leaves the plug-in's track armed.** With `-EnableArmOnSelection` in
