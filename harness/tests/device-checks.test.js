@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { latestBuild, chooseBuild, placesProblem, straddleProblem, buildScript, clipNotes, commandLine, run } = require("../device-checks.js");
+const { latestBuild, chooseBuild, placesProblem, straddleProblem, buildScript, clipNotes, commandLine, runOptions, run } = require("../device-checks.js");
 
 // A temp folder holding empty files named `names`, removed when the test `t` ends.
 function folder(t, names) {
@@ -73,6 +73,21 @@ test("commandLine reads --keep and --tempo with its value, and refuses anything 
   assert.throws(() => commandLine(["--tempo"]), /--tempo needs a tempo in BPM, not undefined/);
   assert.throws(() => commandLine(["--tempo", "fast"]), /not fast/);
   assert.throws(() => commandLine(["--tempp", "97"]), /Unknown option --tempp/);
+});
+
+test("commandLine reads --build with its file name, and refuses none and a path", () => {
+  assert.deepEqual(commandLine(["--build", "Device scratch.amxd", "--tempo", "97"]),
+    { flags: new Set(), build: "Device scratch.amxd", tempo: 97 });
+  assert.throws(() => commandLine(["--build"]), /--build needs the name of a file in the builds folder, not undefined/);
+  assert.throws(() => commandLine(["--build", "--keep"]), /not --keep/);
+  assert.throws(() => commandLine(["--build", "builds/Device.amxd"]), /not builds\/Device\.amxd/);
+});
+
+test("the command line's build replaces the one the check names, and the check's stays without it", () => {
+  const options = { device: "Device", build: "Device.amxd" };
+  assert.equal(runOptions(["--build", "Device scratch.amxd"], options).build, "Device scratch.amxd");
+  assert.equal(runOptions([], options).build, "Device.amxd");
+  assert.equal(runOptions([], options).device, "Device");
 });
 
 test("run refuses a tempo outside Live's range before it connects", async () => {

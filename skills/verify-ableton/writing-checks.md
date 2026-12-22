@@ -22,6 +22,7 @@ passes `compare: {durationToleranceMs}`. Set it when lengths matter.
 
 By default the runner loads the highest `<device> YYYY.MM.DD.N.amxd`. For another naming,
 pass `build`, either a file name in `builds` or a function of the folder that returns one.
+`--build <file>` on the command line loads another file of `builds` for one run.
 
 A check that needs a record bit depth or a sample rate says so in its README and requires it
 before recording. For the bit depth, see "Record bit depth" in `harness/README.md`. For the

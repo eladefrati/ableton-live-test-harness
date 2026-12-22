@@ -44,7 +44,9 @@ projects whose checks it runs beside it.
   what to fix, unless exactly one does. It places a clip in the Arrangement there. For each
   case it sets parameters, records the device's Post FX output on a second track, and
   compares it with the case's `expect(ctx)`. Both tracks are deleted afterwards. `--keep`
-  leaves them, and `--tempo <bpm>` sets the song's tempo first and leaves it.
+  leaves them, and `--tempo <bpm>` sets the song's tempo first and leaves it. `--build <file>`
+  loads that file of `builds`, such as a scratch build, in place of the newest or of the one
+  `build` names.
   Settings use long names when the project passes `longNames`, a function of the build file
   that returns every visible parameter's long name (needed when short names repeat).
   Otherwise they use Live's short names. `compare: {edgeBeats}` skips notes near the start
@@ -634,6 +636,7 @@ node harness/checks/midi-map.js           # MIDI and key mapping through the Har
 node ~/dev/<repo>/tests/live/<check>.js              # a project's checks
 node ~/dev/<repo>/tests/live/<check>.js --keep       # leave its test tracks
 node ~/dev/<repo>/tests/live/<check>.js --tempo 97   # at another tempo (left so)
+node ~/dev/<repo>/tests/live/<check>.js --build "<file>.amxd"  # on that file of the builds folder
 node --test harness/tests/*.test.js       # unit tests, against a fake server; Live not needed
 ```
 

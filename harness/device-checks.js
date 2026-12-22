@@ -83,7 +83,8 @@ function clipNotes() {
 //   builds:         the builds folder; Live finds the build in whichever Places folder has
 //                   it
 //   build:          which file in `builds` to load, for a naming other than
-//                   `<device> Y.M.D.N.amxd`: a file name, or (folder) -> a file name
+//                   `<device> Y.M.D.N.amxd`: a file name, or (folder) -> a file name. The
+//                   command line's --build <file> replaces it
 //   longNames:      (buildFile) -> the long name of every parameter Live can see, so settings
 //                   use long names (needed when short names repeat);
 //                   without it, settings use Live's short names
@@ -256,26 +257,36 @@ function straddleProblem({ beat, before, after }, grid, reachBeats) {
 
 function commandLine(argv) {
   const flags = new Set();
-  let tempo = null;
+  const given = {};
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--keep") {
       flags.add(argv[i]);
       continue;
     }
-    if (argv[i] !== "--tempo") throw new Error(`Unknown option ${argv[i]}: a check takes --keep and --tempo <bpm>`);
-    tempo = Number(argv[++i]);
-    if (argv[i] === undefined || !Number.isFinite(tempo)) throw new Error(`--tempo needs a tempo in BPM, not ${argv[i]}`);
+    if (argv[i] === "--build") {
+      given.build = argv[++i];
+      if (!given.build || given.build.startsWith("--") || path.basename(given.build) !== given.build) {
+        throw new Error(`--build needs the name of a file in the builds folder, not ${given.build}`);
+      }
+      continue;
+    }
+    if (argv[i] !== "--tempo") throw new Error(`Unknown option ${argv[i]}: a check takes --keep, --tempo <bpm> and --build <file>`);
+    given.tempo = Number(argv[++i]);
+    if (argv[i] === undefined || !Number.isFinite(given.tempo)) throw new Error(`--tempo needs a tempo in BPM, not ${argv[i]}`);
   }
-  return tempo === null ? { flags } : { flags, tempo };
+  return { flags, ...given };
 }
 
-// Runs the cases as a script, with the command line's flags and tempo, and exits 1 if any case
-// fails or the run errors.
+// The options of a run: the check's own, and over them what its command line gives.
+const runOptions = (argv, options) => ({ ...options, ...commandLine(argv) });
+
+// Runs the cases as a script, with the command line's flags, tempo and build, and exits 1 if any
+// case fails or the run errors.
 function main(cases, options) {
-  Promise.resolve().then(() => run(cases, Object.assign(commandLine(process.argv.slice(2)), options))).then(
+  Promise.resolve().then(() => run(cases, runOptions(process.argv.slice(2), options))).then(
     (failed) => { if (failed) process.exitCode = 1; },
     (error) => { console.error(error.message); process.exitCode = 1; },
   );
 }
 
-module.exports = { run, main, commandLine, latestBuild, chooseBuild, placesProblem, straddleProblem, buildScript, clipNotes };
+module.exports = { run, main, commandLine, runOptions, latestBuild, chooseBuild, placesProblem, straddleProblem, buildScript, clipNotes };

@@ -86,7 +86,9 @@ node ~/dev/<project>/tests/live/<check>.js --keep   # leave its tracks, to inspe
 node ~/dev/<project>/tests/live/<check>.js --tempo 97   # set the song's tempo first (the tempo stays set after the run)
 ```
 
-Checks on `harness/device-checks.js` take both flags without any code of their own.
+Checks on `harness/device-checks.js` take both flags without any code of their own. They also
+take `--build <file>`, a file name in the project's builds folder, to run a scratch build in
+place of the newest.
 
 For anything else in Live, look for what exists before writing code of your own.
 `harness/README.md` has the client (opening a saved set, listening for changes, raw OSC), and

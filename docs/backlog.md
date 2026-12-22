@@ -20,12 +20,6 @@ dropped.
   (`arm`, `playing_slot_index`) is untested. AbletonOSC answers nil for a property that doesn't apply, but that is
   proven only for `fold_state` on a MIDI track. Add a fixture set holding a group track, saved
   from Live as `harness/sets/empty.als` was, and a check that runs both on it.
-- **A `--build <file>` flag for `harness/device-checks.js`.** A project can name the build to load
-  only in code, through the `build` option of `main()`. The command line takes just `--keep` and
-  `--tempo`. Add `--build <file>`, a file name in the project's builds folder used instead of the
-  newest dated build, so any check on `harness/device-checks.js` can run a scratch or other
-  non-dated build with no code of its own, the way `--keep` and `--tempo` work. One project already
-  added such a flag to its own check runner, which doesn't use `harness/device-checks.js`.
 - **A wait after a drag after a click's release, before the helper ends.** `clickDrag` in
   `harness/device-ui.swift` (ADR-0022) posts the click's release with no wait after it. Stop, an
   ending signal, or a window over the drag's point right after the release ends the helper within
