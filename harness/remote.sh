@@ -162,7 +162,8 @@ sync() {
 
 # The words of the command, each quoted so it reaches the remote's shell intact. The exit keeps
 # that shell until the command ends, as lockf gives 70 for a command that a signal ended, and the
-# shell 128 and the signal's number.
+# shell 128 and the signal's number. That shell runs with -f, as reading ~/.zshenv again could
+# undo the PATH of remote_env.
 remote_command="${(j: :)${(q)@}}; exit \$?"
 
 # One run at a time, as a second one's sync would replace files under the first one's command.
@@ -183,7 +184,7 @@ for folder in ${(q)harness}:1 ${(q)repo}:$in_git; do
   if [[ -n \$problem ]]; then print refused; print -r -- \"\$problem\"; exit 0; fi
 done
 mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print held && cat > /dev/null"
-coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat holder; }"
+coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -f -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat holder; }"
 lock_ssh=$!
 exec {to_lock}>&p
 answer= holder=
@@ -228,7 +229,7 @@ remote_path='export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
 remote_env="$remote_path; export LIVE_HARNESS=\$HOME/${(q)remote_root}/${(q)harness}/harness"
 
 run_status=0
-ssh "$host" "$remote_env; cd ~/${(q)remote_root}/${(q)repo} && lockf -k -t 0 ~/${(q)lock_folder}/command.lock /bin/zsh -c ${(q)remote_command}" || run_status=$?
+ssh "$host" "$remote_env; cd ~/${(q)remote_root}/${(q)repo} && lockf -k -t 0 ~/${(q)lock_folder}/command.lock /bin/zsh -f -c ${(q)remote_command}" || run_status=$?
 
 # Move the run's logs here, after a failed run too, if the remote has any. Logs that can't be
 # moved stay on the remote, where the sync leaves them alone, and come back after the next run.

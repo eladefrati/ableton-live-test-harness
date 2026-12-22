@@ -65,7 +65,7 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
   repo(clone[clone.length - 1]);
   fs.mkdirSync(at("there"));
   const environment = (env) => ({
-    ...process.env, HOME: at("here"), TMPDIR: `${at("here-tmp")}/`, LIVE_REMOTE: HOST,
+    ...process.env, ZDOTDIR: undefined, HOME: at("here"), TMPDIR: `${at("here-tmp")}/`, LIVE_REMOTE: HOST,
     PATH: `${BIN}:${process.env.PATH}`, THERE: at("there"), THERE_TMP: `${at("there-tmp")}/`, ...env,
   });
   return {
@@ -463,6 +463,16 @@ async function runningCheck(t, mac, repo) {
   await until("the command runs", () => fs.existsSync(started));
   return { child, ended, finish };
 }
+
+test("remote.sh gives the command its PATH when the remote's .zshenv sets another", (t) => {
+  const mac = macs(t);
+  mac.write(mac.at("there", ".zshenv"), "export PATH=/usr/bin:/bin\n");
+  const tool = mac.at("there", ".local", "bin", "tool-of-the-remote");
+  mac.write(tool, "#!/bin/sh\nexit 7\n");
+  fs.chmodSync(tool, 0o755);
+  const ran = run(mac, "ableton-live-test-harness", "tool-of-the-remote");
+  assert.equal(ran.status, 7, ran.stderr);
+});
 
 test("remote.sh run while another run's command goes on copies and runs nothing, names that run, and runs once it has ended", async (t) => {
   const mac = macs(t);
