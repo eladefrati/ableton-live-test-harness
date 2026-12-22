@@ -332,7 +332,7 @@ per point, on a plain Cocoa view that calls `popUpContextMenu` from its right mo
 - A parameter the plug-in set as it opened the menu read back over OSC 0.5 s later, with the
   menu still open.
 - Escape was posted about 120 to 260 ms past holds of 500, 1000 and 2000 ms, counted from
-  when the right-click's helper had returned: about 120 to 140 ms in the holds measured with
+  when the right-click's helper had returned: about 120 to 155 ms in the holds measured with
   a load average of 3 to 4, and more with one of 7 to 9. No hold was measured on an idle
   Mac. The plug-in, counting from its right mouse-down to the return of `popUpContextMenu`,
   measured its menu open about 430 to 500 ms longer than that.
