@@ -134,10 +134,19 @@ were measured on an Intel Mac, unless an entry says otherwise.
 - A Max for Live number box (`live.numbox`, -100 to 100 %) turns in 2-point steps, however
   the drag is posted. 10, 20, 30, and 40 points turned it 16, 31, 47, and 63 % either way.
   But 5 points turned it 9 or 10 % down and 6 or 7 % up, and 15 points 25 or 26 % down and
-  22 % up. A drag of 3 points moved it neither way, and the 2-point steps don't explain that
-  result. Pressing at a fraction of a point gave the same change. A check drags a number box
-  by a multiple of 10 points, the distances measured to turn it the same either way. Shorter
-  even distances were not measured.
+  22 % up. Pressing at a fraction of a point gave the same change. A check drags a number box
+  by a multiple of 10 points, the distances measured to turn it the same either way. Drags of
+  4 and 6 points did too (Live 13.0b32).
+- A `live.numbox`, a `live.dial`, and a `live.slider` ignore a drag until it is 4 points from
+  the press, in a straight line (Live 13.0b32, macOS 26, Intel, 2x display). Drags of 1 to 3
+  points either way, and of 3 points one way and 2 the other, left the first two at their
+  value. Drags of 4 points, and of 3 both ways, turned them, counted from the press point. So
+  did a held drag of 2 points and then 2 more. A press alone sets a slider to the point
+  pressed, and the drags too short for the others moved it no further. A drag straight
+  sideways turned neither a number box nor a dial, at 10 points. One of Live's own knobs turns
+  one step for a drag of 1 point (Auto Filter's Dry/Wet). `ui.drag` refuses a drag that stays
+  under 4 points from the press on these three, before the pointer moves, when the controls
+  come from a build. Points given as `controls` don't say what a control is.
 - On one of Live's own knobs (Auto Filter's Dry/Wet, a drag 10 points up from 0.5, the
   helper's events carrying the modifier), a drag with nothing held turned 10 steps, with
   Shift 1, with Command 10, with Control none, and with Option none.

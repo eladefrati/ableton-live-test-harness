@@ -149,6 +149,7 @@ function readControls(amxd) {
     controls.set(name, {
       name, x, y, w, h,
       info: box.annotation_name ?? null,
+      type: box.maxclass,
       items: box.maxclass === "live.tab" ? valueof.parameter_enum : null,
       rows: box.num_lines_presentation ?? 1,
       spacing: box.spacing_y ?? 0,
@@ -865,6 +866,20 @@ function dragHold(options) {
   return ["hold", hold, ...dragDistance(then)];
 }
 
+// Max's own controls that ignore a drag until it is DRAG_STARTS_AT points from the press, in a
+// straight line (measured in Live, live-notes.md). A build's other controls, such as a view
+// drawn by a script, and points given as controls may answer a drag of 1 point.
+const STARTS_LATE = ["live.numbox", "live.dial", "live.slider"];
+const DRAG_STARTS_AT = 4;
+
+// Refuses, before anything moves, a drag that `control` would ignore: [dx, dy], and the held
+// second move in `hold` (dragHold), if there is one.
+function refuseIgnoredDrag(control, [dx, dy], [, , thenX = 0, thenY = 0]) {
+  if (!STARTS_LATE.includes(control?.type)) return;
+  if (Math.max(Math.hypot(dx, dy), Math.hypot(dx + thenX, dy + thenY)) >= DRAG_STARTS_AT) return;
+  throw new DeviceUiError(`${control.name} is a ${control.type}, which ignores a drag that stays under ${DRAG_STARTS_AT} points from the press. Not dragged`);
+}
+
 // The longest wait between a click and the drag after it, in ms (ADR-0022); device-ui.swift
 // holds the same limit.
 const MAX_GAP_MS = 2000;
@@ -959,7 +974,8 @@ class DeviceUi {
   }
 
   // Drags a control by { up, right } whole points with the button down, after the same checks
-  // as a press (ADR-0013): a knob turns with up, a horizontal slider with right. `options`:
+  // as a press (ADR-0013): a knob turns with up, a horizontal slider with right. A drag that a
+  // control of Max's would ignore is refused (refuseIgnoredDrag). `options`:
   // { hold, then: { up, right } } keeps the button down and the pointer still for `hold` ms
   // after that move, then moves `then` further before the release (ADR-0021). With
   // { after: { click, ms } }, `hold` and `then` optional, it first clicks the control `click`
@@ -970,6 +986,7 @@ class DeviceUi {
     const [dx, dy] = dragDistance(distance);
     if (options?.after === undefined) {
       const hold = dragHold(options);
+      refuseIgnoredDrag(this.controls.get(name), [dx, dy], hold);
       const { window, x, y } = await this.aim(name);
       await this.system.drag(window, x, y, dx, dy, ...hold);
       return;
@@ -977,6 +994,7 @@ class DeviceUi {
     const { after, ...held } = options;
     const { click, ms } = clickBefore(after);
     const hold = Object.keys(held).length ? dragHold(held) : [];
+    refuseIgnoredDrag(this.controls.get(name), [dx, dy], hold);
     if (click === name) throw new DeviceUiError(`A drag after a click clicks another control than ${name}. Not dragged`);
     const target = await this.aim(name);
     const clicked = await this.aim(click);

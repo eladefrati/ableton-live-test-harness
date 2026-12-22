@@ -178,7 +178,9 @@ projects whose checks it runs beside it.
   - `ui.drag(name, {up, right})` turns a control by dragging it that many whole points with
     the button down, in one move (ADR-0013). A fraction of a point throws `DeviceUiError`.
     Auto Filter's knobs turn one of their 126 steps per point up. A Max for Live number box
-    moves in 2-point steps, and the distances to drag it by are in `live-notes.md`.
+    moves in 2-point steps, and the distances to drag it by are in `live-notes.md`. A drag
+    that stays under 4 points from the press is refused on a `live.numbox`, `live.dial`, or
+    `live.slider` of a build, which ignore it.
   - `ui.drag(name, {up, right}, {hold, then: {up, right}})` is a held drag (ADR-0021). After
     that move it keeps the button down and the pointer still for `hold` ms (a whole number, 1
     to 2000), then moves `then` further before the release. It is for a view that acts on
