@@ -191,6 +191,28 @@ test("remote.sh refuses a folder that a sync leaves alone, however it is spelled
   }
 });
 
+test("remote.sh refuses a folder inside a repo, or a tests folder, and leaves the logs waiting on the remote", (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  bareRepo(mac.at("here", "dev", "format.git"));
+  mac.write(mac.at("here", "dev", "project", "tests", "live", "check.js"), "check");
+  mac.write(mac.at("here", "dev", "folder", "tests", "live", "check.js"), "check");
+  fs.symlinkSync(path.join("project", "tests", "live"), mac.at("here", "dev", "link"));
+  const waiting = ["project", "folder"].map((folder) => mac.at("there", "dev", folder, "tests", "live", "logs", "run.log"));
+  for (const log of waiting) mac.write(log, "log");
+  for (const [folder, reason] of [
+    ["project/tests", /is inside a git repo, .*project: give the repo/],
+    ["link", /is inside a git repo, .*project: give the repo/],
+    ["format.git/hooks", /is inside a git repo, .*format\.git: give the repo/],
+    ["folder/tests", /give the folder that holds tests/],
+  ]) {
+    const ran = run(mac, folder, "true");
+    assert.equal(ran.status, 2, `${folder}: ${ran.stderr}`);
+    assert.match(ran.stderr, reason, folder);
+  }
+  for (const log of waiting) assert.equal(read(log), "log");
+});
+
 test("remote.sh refuses a folder that holds a git repo or a worktree without being one, and a path that isn't a folder's, and touches nothing on the remote", (t) => {
   const mac = macs(t);
   mac.repo("product", "format");

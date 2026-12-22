@@ -57,11 +57,13 @@ if [[ -z $host ]]; then
   exit 2
 fi
 
+is_repo() { [[ -e $1/.git || ( -e $1/HEAD && -d $1/objects && -d $1/refs ) ]] }
+
 # Prints why folder $1, which isn't in git, can't be synced, if it can't. $2 is the repos' folder.
 # Links are followed.
 folder_problem() {
   emulate -L zsh
-  local folder=${1:A} root=${2:A} name
+  local folder=${1:A} root=${2:A} name up
   # What the sync of a folder leaves alone on the remote (sync), it would delete there when the
   # sync starts inside it. In lower case, as a disk of macOS takes a name in either.
   for name in ${(s:/:)${(L)folder#$root/}}; do
@@ -70,6 +72,19 @@ folder_problem() {
       return
     fi
   done
+  # The sync keeps a check's logs (tests/live/logs) only as seen from the folder that holds tests,
+  # and only that folder's come back.
+  up=${folder:h}
+  while [[ $up != / && $up != $root ]]; do
+    if is_repo $up; then
+      print -r -- "$1 is inside a git repo, $up: give the repo"
+      return
+    fi
+    up=${up:h}
+  done
+  if [[ ${folder#$root/} == */tests(|/live) ]]; then
+    print -r -- "$1 can hold a project's check logs: give the folder that holds tests"
+  fi
 }
 
 # ".", "..", an empty name, or a folder that holds repos would sync (and --delete) a parent of
