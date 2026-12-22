@@ -143,6 +143,11 @@ function fakeSystemEvents({ front = false, lostFront = 0 } = {}) {
 
 const ACTIVATE = 'tell application id "com.example.live" to activate';
 
+test("wakeDisplay with no app frontmost says that, and nothing of Live, which a caller may not be bringing to the front", async () => {
+  await assert.rejects(macOver(() => "").wakeDisplay({ timeoutMs: 100 }),
+    (error) => error.message === "No app is frontmost 100 ms after declaring user activity");
+});
+
 test("activate calls the function it is given just before it tells Live to activate, and tells Live nothing if the function throws", async () => {
   const events = fakeSystemEvents();
   await macOver(events.answer).activate({ refuse: () => events.did.push("asked") });

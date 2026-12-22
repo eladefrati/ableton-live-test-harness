@@ -53,7 +53,7 @@ async function wakeDisplay({ timeoutMs = 3000 } = {}) {
   try {
     await waitFor(async () => Boolean(await frontmostApp().catch(() => "")), "an app to be frontmost", timeoutMs);
   } catch {
-    throw new MacError(`No app is frontmost ${timeoutMs} ms after declaring user activity; Live can't be brought to the front`);
+    throw new MacError(`No app is frontmost ${timeoutMs} ms after declaring user activity`);
   }
 }
 

@@ -171,7 +171,7 @@ test("the helper is built before the display is woken, and the window looked up 
 test("a display that can't be woken is refused, saying why", async (t) => {
   const helper = fakeHelper(t, RECORDS_UNTIL_SIGINT);
   const system = fakeSystem(helper);
-  system.wake = async () => { throw new Error("No app is frontmost 3000 ms after declaring user activity; Live can't be brought to the front"); };
+  system.wake = async () => { throw new Error("No app is frontmost 3000 ms after declaring user activity"); };
   await assert.rejects(recordVideo(out(helper), {}, system), (e) => e instanceof VideoError
     && e.message === "The display couldn't be woken for the recording: No app is frontmost 3000 ms after declaring user activity");
 });
@@ -179,7 +179,7 @@ test("a display that can't be woken is refused, saying why", async (t) => {
 test("a display that can't be woken because System Events refuses the terminal app names the permission it needs", async (t) => {
   const helper = fakeHelper(t, RECORDS_UNTIL_SIGINT);
   const system = fakeSystem(helper);
-  system.wake = async () => { throw new Error("No app is frontmost 3000 ms after declaring user activity; Live can't be brought to the front"); };
+  system.wake = async () => { throw new Error("No app is frontmost 3000 ms after declaring user activity"); };
   system.frontmost = async () => { throw new Error("execution error: Not authorized to send Apple events to System Events. (-1743)"); };
   await assert.rejects(recordVideo(out(helper), {}, system), (e) => e instanceof VideoError
     && /couldn't be woken for the recording/.test(e.message) && /Not authorized to send Apple events to System Events/.test(e.message)
