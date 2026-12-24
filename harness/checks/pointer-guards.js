@@ -137,7 +137,8 @@
 //     it is stopping.
 //   - The key is pressed as early over a run that ignores Stop's signal, with a token that
 //     can't be removed and a border that never comes on screen (a copy of the overlay built to
-//     show its pill alone). The overlay must not give up on its windows and end, as it does
+//     show its pill alone), with key-target in front for the presses that come before the
+//     overlay's claim. The overlay must not give up on its windows and end, as it does
 //     when no Stop was pressed. It must stay, kill the run 10 s after Stop, not sooner, and
 //     say that the run was ended.
 //   - The key is pressed with that app in front. The pill must show the key, and the key must
@@ -1587,7 +1588,9 @@ async function overlayWithoutBorder() {
 // which can still click, it must stay instead: the run must be killed 10 s after Stop, not
 // sooner, and only then may the overlay end, saying that the run was ended. The key is
 // pressed from the overlay's start until it says "stopping", so the 10 s are counted from
-// the first press at the soonest and from that word at the latest.
+// the first press at the soonest and from that word at the latest. The presses that come
+// before the overlay's claim go to the app in front, so key-target is put there first, as
+// for the early key above, and none may reach it once the overlay has said "stopping".
 async function borderlessLastResortFailures(binaries) {
   fs.mkdirSync(FOLDER, { recursive: true });
   fs.writeFileSync(TOKEN, "");
@@ -1596,9 +1599,11 @@ async function borderlessLastResortFailures(binaries) {
   const pressing = path.join(FOLDER, "pressing");
   fs.writeFileSync(pressing, "");
   const run = startRun(binaries.helper, true);
+  const target = await showKeyTarget(binaries.keyTarget);
   let child = null;
   let ended;
   try {
+    if (!target.front) return [`key-target ${target.front === null ? "didn't say whether it" : "didn't"} take the front`];
     child = spawn(binaries.borderless, [String(run.pid), TOKEN, path.basename(__filename)], { stdio: ["ignore", "pipe", "pipe"] });
     ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal ?? code)));
     let complained = "";
@@ -1610,6 +1615,8 @@ async function borderlessLastResortFailures(binaries) {
     const stoppingAt = Date.now();
     fs.rmSync(pressing, { force: true });
     const why = await unpressed;
+    await sleep(EVENT_WAIT_MS);
+    const leaked = target.keys(binaries.stopKey.code, stoppingAt);
     const rest = [];
     for (let next = await within(OVERLAY_WAIT_MS, line()); next !== null; next = await within(END_WAIT_MS, line())) rest.push(next);
     const status = await within(END_WAIT_MS, ended);
@@ -1619,6 +1626,7 @@ async function borderlessLastResortFailures(binaries) {
     return [
       why && `the stop key couldn't be pressed: ${why}`,
       first !== "stopping" && `the overlay said ${JSON.stringify(first)} first, not "stopping"`,
+      leaked && `key-target got the stop key ${leaked} times after the overlay said "stopping"`,
       status !== 0 && `the overlay ended with ${status === null ? "nothing: it was still up" : status}, not 0${complained && `, saying "${complained.trim()}"`}`,
       !SAID_ENDED_RUN.test(said) && `the overlay said ${JSON.stringify(said)}, not ${SAID_ENDED_RUN}`,
       runEndedAt === null && "the run was never killed",
@@ -1633,6 +1641,7 @@ async function borderlessLastResortFailures(binaries) {
       child.kill();
       await ended;
     }
+    await target.end();
     await run.end();
     unlockToken();
   }
