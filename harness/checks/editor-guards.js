@@ -15,9 +15,10 @@
 // during the hover, the helper suspended by the tap at the hover's first move until that
 // window shows; for an editor that isn't the size given, a point on or outside the editor's
 // edge, a drag by a distance the helper refuses or one that would end off the screen; for
-// the plug-in's window closed; for a stopped run, whose token is gone; for a coordinate that
-// is no number; and last for a notification's banner that covers the screen for longer than
-// the 10 s the helper waits for it to go. drag-file-editor runs the cases that refuse before its
+// the plug-in's window closed; for an editor with other than one group in its window, that of
+// Apple's AUPeakLimiter, loaded for the case, which has none; for a stopped run, whose token
+// is gone; for a coordinate that is no number; and last for a notification's banner that
+// covers the screen for longer than the 10 s the helper waits for it to go. drag-file-editor runs the cases that refuse before its
 // press, against the empty clip slot of the check's track in its first scene, with the
 // plug-in's window moved to the bottom right of Live's main window with moveTo (ADR-0026), so
 // that it doesn't cover the slot; and three of its own: a clip slot the Session view doesn't
@@ -31,10 +32,11 @@
 // (it lies 194 points below the top of its window, which macOS keeps below the menu bar);
 // two windows of the editor's title, which Live doesn't show at once, since it hides the
 // plug-in windows of a track that isn't selected, and the harness opens a window only for a
-// device whose name is the only one of its track; and an editor with other than one group in
-// its window. It takes the pointer, so it runs only on the click host ("clickHost" in
-// harness/local.json), with Live open; it brings Live to the front. The track is deleted at
-// the end. Exits 1 on failure.
+// device whose name is the only one of its track; and an editor with more than one group,
+// which of the Apple effects looked at only AUNetSend has, which makes Live listen on the
+// network (live-notes.md). It takes the pointer, so it runs only on the click host
+// ("clickHost" in harness/local.json), with Live open; it brings Live to the front. The track
+// is deleted at the end. Exits 1 on failure.
 //
 //   node harness/checks/editor-guards.js
 
@@ -52,6 +54,8 @@ const HARNESS = path.join(__dirname, "..");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ITEM = "AUv2/Apple/AUDelay";
+// A plug-in whose window shows Accessibility no group (live-notes.md).
+const GROUPLESS_ITEM = "AUv2/Apple/AUPeakLimiter";
 const TRACK = "editor-guards";
 // AUDelay's editor and its Dry/Wet Mix slider, in points from the editor's top left, and
 // what a drag 10 points right from the middle of the slider sets (live-notes.md).
@@ -246,6 +250,36 @@ const CASES = [
     },
     args: (command, the) => commandLine(command, the.title, { slot: the.slot }),
     ...refused((the) => new RegExp(`^${literal(`The plug-in window ${the.title} isn't on screen`)}$`)),
+  },
+  {
+    name: "an editor with other than one group in its window, here none, is refused",
+    commands: REFUSING,
+    // A second plug-in after AUDelay on the check's track, its window open. Afterwards it is
+    // deleted, and AUDelay's window opened again, since the other's can take it off screen.
+    setup: async (the, rig) => {
+      const device = await rig.live.loadDevice(rig.track, "Plug-Ins", GROUPLESS_ITEM);
+      let other = null;
+      const undo = async () => {
+        try {
+          if (other) await other.close();
+        } finally {
+          rig.live.send("/live/track/delete_device", rig.track, device);
+          await rig.live.sync();
+          await rig.plugin.setOpen(true);
+        }
+      };
+      try {
+        if (device <= rig.device) throw new Error(`the second plug-in loaded at ${device}, not after AUDelay at ${rig.device}`);
+        other = await openPluginWindow(rig.live, { track: rig.track, device });
+        the.groupless = other.title;
+      } catch (error) {
+        await undo();
+        throw error;
+      }
+      return undo;
+    },
+    args: (command, the) => commandLine(command, the.groupless, { slot: the.slot }),
+    ...refused((the) => new RegExp(`^${literal(`The plug-in window ${the.groupless} has 0 groups, not one editor`)}$`)),
   },
   {
     name: "a run that was stopped, its token gone, posts nothing",

@@ -289,10 +289,29 @@ text.
   of one name, each with AUDelay, opening the second's window left one window of that title
   on screen. Once that track was deleted, the first's window wasn't on screen either. So the
   harness can't put two windows of one title on screen, since it opens a window only for a
-  device whose name is the only one on its track. The guard refuses two such windows. AUDelay's
-  window is 484 x 274 points, with its editor, 444 x 80, at the bottom. Moved to the
-  screen's top through Accessibility, the window stops below the menu bar, 30 points down,
-  so the editor can't come under the overlay's pill.
+  device whose name is the only one on its track. A second AUDelay, its window open, moved
+  onto the track of the first (`moveDevice`) left one window of the title on screen too, and
+  none once the moved device was deleted. Opening the window of a second plug-in on a
+  track took the window of the first off screen, and deleting the second didn't bring it
+  back until it was opened again (Live 13.0b32). Whether Live's Multiple Plug-In Windows
+  setting changes either wasn't tried. The guard refuses two such windows. AUDelay's
+  window is 484 x 274 points, with the one group Accessibility shows in it, 444 x 80, at the
+  bottom. Moved to the screen's top through Accessibility, the window stops below the menu
+  bar, 30 points down, so that group can't come under the overlay's pill, which is 38 points
+  high and starts 6 points below the menu bar.
+- The one group in a plug-in's window isn't always its editor, and some windows have none.
+  `device-ui.swift` takes that group for the editor, and refuses a window with any other
+  number of groups ("has 0 groups, not one editor"), for `locate`, a press, a drag and a
+  capture alike. Of 13 of Apple's effects, only AUDelay's window had one group with a height:
+  the box of its two sliders, under the graph that fills the rest of its editor, which no
+  group covers. So a capture of AUDelay's editor is that box, 444 x 80 points, and a point is
+  measured from the box's corner. Nine had no group (AUFilter, AUGraphicEQ, AUNBandEQ,
+  AUPitch, AUMatrixReverb, AUDistortion, AUPeakLimiter, AUParametricEQ and AURoundTripAAC),
+  two had one group 0 points high, whose capture fails in the crop (AUMultibandCompressor
+  and AUDynamicsProcessor), and AUNetSend had two (Live 13.0b32, macOS 26.7.2, Apple
+  silicon, 2 pixels per point). While AUNetSend was loaded, Live listened on TCP port 52800.
+  So `checks/editor-guards.js` loads AUPeakLimiter for its case of an editor with other than
+  one group, and has no case of two.
 - While a notification banner shows, from any app, Notification Center holds a transparent
   window the size of the screen at layer 21. The window is gone about 4 s after the banner
   appeared on an Apple-silicon Mac and 5.3 s after on an Intel one. A second notification
