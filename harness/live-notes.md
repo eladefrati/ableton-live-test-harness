@@ -335,6 +335,16 @@ text.
   for it leaves the wait once the run is stopped, posting nothing. The overlay's own
   notification at the end of a run brings it up too. `harness/checks/pointer-target.swift`
   reports its window only once no cover is up.
+- While macOS counts the display as shared, a notification shows no banner and Notification
+  Center holds no cover, so the click guard has nothing to wait for. With 17 screen
+  recordings still fed by the capture daemon (`replayd`) after their programs had gone, the
+  system log gave a posted notification as suppressed, "display shared" (`donotdisturbd`:
+  `isScreenShared=1`), with no Focus on and the display not mirrored, and the cases of
+  `checks/editor-guards.js` that wait under a cover failed, the helper clicking at once.
+  With no such recording left, the same notification was allowed and those cases passed.
+  A 2 s recording that ended by itself, one whose recorder was killed, and three stopped as
+  soon as they recorded left no such recording; what left the 17 isn't known (macOS 26.7.3,
+  Intel).
 - The overlay's pill is a window of its own, titled `harness-computer-use pill`. It is a
   non-activating panel that takes a click on its Stop without taking the front. Unlike the
   glow, the click guard doesn't skip it. A point under the pill is refused, with an error
