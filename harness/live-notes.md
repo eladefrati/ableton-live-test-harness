@@ -771,11 +771,15 @@ JUCE says the mouse was dragged (ADR-0025).
 - `video.swift` records a window through its display: a filter that shows only that window, and
   the part of the display the window is on. A stream of the window itself ends with it, and
   macOS isn't told that it has stopped (below), while this one goes on, so `video.swift` looks
-  every 100 ms whether the window is still there, and stops the stream itself. macOS was told of
+  every 100 ms whether the window is still there, and stops the stream itself once two looks
+  running say that it isn't. macOS was told of
   the stop for 20 of 20 windows that closed. The picture is the one a stream of the window
   gives: Live's main window, in front and behind another app, had no pixel different, and a
   plug-in's window differed only by rounding. A window that Live hides is black, where a stream
-  of the window froze.
+  of the window froze. A window attached to it as a child shows in both. The part of a window
+  that is off its display is black, where a stream of the window gave the whole window, and
+  nothing in the result says so. A window that is minimised ends its recording as one that
+  changed size.
   A change to a stream's configuration ends its recording, says Apple's header, and did, and
   once crashed `replayd`. So the part recorded can't follow the window, and a recording whose
   window moves or changes size ends there with `early`, "The window moved" or "The window

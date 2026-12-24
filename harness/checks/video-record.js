@@ -31,6 +31,7 @@ const TARGET = path.join(__dirname, "pointer-target.swift");
 // Its `text` reads the text in a picture.
 const TEXT_READER = path.join(__dirname, "..", "device-ui.swift");
 const VIDEO = path.join(__dirname, "..", "video.js");
+const WINDOW = path.join(__dirname, "recorded-window.swift");
 // A recording stops within this of when it was asked to (the helper says it started 0.3 to
 // 0.5 s after it ran, and the length counts from there).
 const TOLERANCE_S = 0.6;
@@ -167,6 +168,50 @@ async function recordClosingWindow(folder, name, { stopped = false } = {}) {
   } finally {
     target.kill("SIGTERM");
   }
+}
+
+// Shows recorded-window.swift's green window, 400 x 300 points, with `flags`, and runs `fn` with its
+// id and a call that tells it one of its commands and resolves once it has done it.
+async function withGreenWindow(flags, fn) {
+  const target = spawn(await tools.helperBinary(WINDOW), ["200", "200", "400", "300", ...flags], { stdio: ["pipe", "pipe", "pipe"] });
+  try {
+    const [line] = await whenSaid(target, /^\{.*\}$/m);
+    const tell = async (command) => {
+      const done = whenSaid(target, /^done$/m);
+      target.stdin.write(`${command}\n`);
+      await done;
+    };
+    return await fn(JSON.parse(line).window, tell);
+  } finally {
+    target.kill("SIGKILL");
+  }
+}
+
+// Records the window `id` to `name` in `folder` with the helper `helper` for up to `seconds`, and
+// runs `during` once it records. Resolves with the result, its file added.
+async function recordWith(helper, folder, name, id, seconds, during = async () => {}) {
+  const file = path.join(folder, name);
+  fs.rmSync(file, { force: true });
+  const { child, ended } = await node(["-e", `
+    const helper = require("node:child_process").spawn(process.argv[1], process.argv.slice(2), { stdio: ["ignore", "inherit", "inherit"] });
+    helper.on("close", (code) => { process.exitCode = code; });`, helper, "record", file, "window", String(id), String(seconds)], "recording");
+  await during();
+  const { code, out, err } = await within(ended, (seconds + 15) * 1000, "The recording didn't end").catch((error) => {
+    child.kill("SIGKILL");
+    throw error;
+  });
+  if (code !== 0) throw new Error(`The helper ended with status ${code}: ${err.trim()}`);
+  return { file, ...JSON.parse(out.trim().split("\n").pop()) };
+}
+
+// The mean colour of a frame, [red, green, blue], 0 to 255.
+async function meanColour(file, at) {
+  const frame = await videoFrame(file, at, file.replace(/\.mov$/, `-${at}s.png`));
+  const bmp = `${frame.file}.bmp`;
+  await tools.run("sips", ["-z", "1", "1", "-s", "format", "bmp", frame.file, "--out", bmp]);
+  const bytes = fs.readFileSync(bmp);
+  const pixel = bytes.readUInt32LE(10);
+  return { frame, colour: [bytes[pixel + 2], bytes[pixel + 1], bytes[pixel]] };
 }
 
 // A copy of the helper, `name`, with `from`, which its source has once, replaced by `to`.
@@ -498,6 +543,52 @@ const CASES = [
         throw new Error(`The video is ${result.seconds} s long, and the window had moved by ${moved.toFixed(2)} s`);
       }
       return `${result.seconds.toFixed(2)} s, moved by ${moved.toFixed(2)} s, early: ${result.early}; ${await frames(file, [1])}`;
+    })),
+  },
+  {
+    name: "a window that changes size 2 s into its recording",
+    run: (folder) => allStopped(() => withGreenWindow([], async (id, tell) => {
+      const result = await recordWith(await tools.helperBinary(HELPER), folder, "resized.mov", id, 10, async () => {
+        await sleep(2000);
+        await tell("resize 500 300");
+      });
+      if (result.early !== "The window changed size") throw new Error(`The result doesn't say that the window changed size: ${JSON.stringify(result)}`);
+      if (!near(result.seconds, 2)) throw new Error(`The video is ${result.seconds} s long`);
+      return `${result.seconds.toFixed(2)} s, early: ${result.early}`;
+    })),
+  },
+  {
+    name: "a window that changes size just before its recording starts",
+    run: (folder) => allStopped(() => withGreenWindow([], async (id, tell) => {
+      // Held between the list of windows and the look that says where the window is.
+      const listed = "watched = (id, display.frame)";
+      const helper = await changedHelper(folder, "video-late-look", listed, `${listed}\n        try? await Task.sleep(for: .seconds(4))`);
+      const resized = sleep(3000).then(() => tell("resize 500 300"));
+      const result = await recordWith(helper, folder, "resized-first.mov", id, 1);
+      await resized;
+      const { frame, colour } = await meanColour(result.file, 0.5);
+      if (Math.abs(frame.w / frame.h - 500 / 300) > 0.01) throw new Error(`The frame is ${frame.w}x${frame.h} pixels, and the window 500x300 points`);
+      return `${result.seconds.toFixed(2)} s; ${frame.w}x${frame.h}, mean colour ${colour.join(", ")}`;
+    })),
+  },
+  {
+    name: "a window that one look at it misses",
+    run: (folder) => allStopped(() => withGreenWindow([], async (id) => {
+      const look = "    func look() -> Look {\n";
+      const helper = await changedHelper(folder, "video-odd-look", look, `    var looks = 0\n${look}        looks += 1\n        if looks == 10 { return .gone }\n`);
+      const result = await recordWith(helper, folder, "odd-look.mov", id, 3);
+      if (result.early || !near(result.seconds, 3)) throw new Error(`One look ended the recording: ${JSON.stringify(result)}`);
+      return `${result.seconds.toFixed(2)} s`;
+    })),
+  },
+  {
+    name: "a window with a child window over its left half, which is recorded with it",
+    run: (folder) => allStopped(() => withGreenWindow(["--child"], async (id) => {
+      const result = await recordWith(await tools.helperBinary(HELPER), folder, "child.mov", id, 1);
+      const { colour } = await meanColour(result.file, 0.5);
+      // Half red, half green, where the window alone is green.
+      if (!(colour[0] > 140 && colour[1] > 100)) throw new Error(`The frame isn't half red: its mean colour is ${colour.join(", ")}`);
+      return `${result.seconds.toFixed(2)} s; mean colour ${colour.join(", ")}`;
     })),
   },
   {

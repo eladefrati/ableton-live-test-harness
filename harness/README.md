@@ -314,7 +314,9 @@ projects whose checks it runs beside it.
   moves a plug-in's window (`moveTo`) records with `screen` instead (`cli.js video --screen`).
   A window is recorded alone, as `captureWindow` captures it: behind other windows, without
   the overlay's glow and pill, and without the menus, dialogs, and other windows that open
-  over it, each a window of its own. The screen has everything on it, those, the glow, the
+  over it, each a window of its own. One attached to it as a child window (AppKit's
+  `addChildWindow`) shows with it. The part of a window that is off its display is black, and
+  nothing in the result says so. The screen has everything on it, those, the glow, the
   pill, and other apps included. The pointer shows in both.
   It records H.264 at up to 30 frames a second, at the data rate the Mac's encoder picks.
   Measured with Live idle or playing, the rate is about 0.1 MB a second for Live's window on
@@ -642,6 +644,11 @@ projects whose checks it runs beside it.
     result must say that the video ended early, and macOS must be told that each has stopped.
   - A video of AUDelay's window, which the check moves after 2 s. It must end there, say that
     the window moved, and macOS must be told that it has stopped.
+  - Videos of a green window of the check's own (`checks/recorded-window.swift`), and of each
+    macOS must be told that it has stopped. One that changes size after 2 s must end there and
+    say so. One that changes size just before must be recorded at its new size. One that a
+    single look at it misses (a copy of the helper) must be recorded in full. One with a child
+    window over its left half must show that too.
   - A video whose run is killed after 3 s. Its helper must end within 15 s, with the file
     whole and 3 s long.
 

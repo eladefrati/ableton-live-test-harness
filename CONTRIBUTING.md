@@ -40,12 +40,13 @@ Before a commit, run the checks for the files it changes:
   menu in Live, on a plug-in it builds and installs for the run, picks a row and holds the menu
   open (ADR-0024).
 - If it changes `harness/video.swift`, `harness/video.js`, `harness/ready.js`,
-  `harness/captures.js`, `harness/checks/video-record.js`, `harness/checks/pointer-target.swift`,
-  `harness/device-ui.js`, or `harness/macos.js`, also run `node harness/checks/video-record.js`
-  with Live open. `harness/device-ui.js` and `harness/macos.js` find the window a recording
-  takes and wake the display for it. The unit tests run `video.js` on a stand-in for its helper,
-  and the helper only where it refuses its arguments or a video it can't read. Only this check
-  records.
+  `harness/captures.js`, `harness/checks/video-record.js`, `harness/checks/recorded-window.swift`,
+  `harness/checks/pointer-target.swift`, `harness/device-ui.js`, or `harness/macos.js`, also run
+  `node harness/checks/video-record.js` with Live open. `harness/device-ui.js` and
+  `harness/macos.js` find the window a recording takes and wake the display for it. The unit
+  tests run `video.js` on a stand-in for its helper, and the helper only where it refuses its
+  arguments or a video it can't read, and up to where it asks macOS for the list of windows.
+  Only this check records.
 - If it changes `harness/remote.sh`, open the remote's Live and run
   `harness/remote.sh ableton-live-test-harness node harness/cli.js capture`. Check that
   `remote.sh` brings the capture back and names it. The unit tests run `harness/remote.sh`
