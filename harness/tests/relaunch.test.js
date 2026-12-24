@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
 const path = require("node:path");
-const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
+const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
 const { Live } = require("../live.js");
 const { encode, decode } = require("../osc.js");
 const { tempFolder } = require("./temp-folder.js");
@@ -48,6 +48,41 @@ test("warmUp creates and deletes an audio and a MIDI track, waiting past the cli
     ["/live/test"],
   ]);
   assert.equal(tracks, 1);
+});
+
+// What waitUp uses of the machine: whether Live's updater runs, look by look, and the text in
+// Live's windows, a function. `looks` counts the reads of that text.
+function startingMac(updater, text = () => "") {
+  const system = { looks: 0, updaterRuns: async () => updater.shift() ?? false, windowText: async () => { system.looks++; return text(); } };
+  return system;
+}
+const silent = { query: async () => { throw new Error("No reply"); } };
+const UPDATING = "Live There is an automatic update of Live currently in progress. Press OK to close this dialog and "
+  + "then wait a few moments before trying to restart Live again. OK";
+
+test("waitUp stops at Live's message that an update is in progress, and names it", async () => {
+  // The updater has ended by the time the message is read; Live still shows it.
+  const system = startingMac([true], () => UPDATING);
+  await assert.rejects(waitUp(silent, Date.now(), "/set.als", { system, timeout: 20000 }), /automatic update of it was being put in place.*run relaunch\.js again/);
+  assert.equal(system.looks, 1);
+});
+
+test("waitUp goes on past an updater that ran while Live started, once Live answers", async () => {
+  const file = __filename;
+  let asked = 0;
+  const live = { query: async () => { if (asked++ === 0) throw new Error("No reply"); }, dialog: async () => null, get: async () => file };
+  await waitUp(live, Date.now(), file, { system: startingMac([true]), timeout: 20000 });
+  assert.equal(asked, 2);
+});
+
+test("waitUp with no answer from AbletonOSC reads Live's windows only if the updater ran, and names the update then if it can't read them", async () => {
+  const quiet = startingMac([], () => UPDATING);
+  await assert.rejects(waitUp(silent, Date.now(), "/set.als", { system: quiet, timeout: 500 }),
+    (error) => /AbletonOSC may not be a Control Surface/.test(error.message) && !/update/.test(error.message));
+  assert.equal(quiet.looks, 0);
+  const unreadable = startingMac([true], () => { throw new Error("no Screen Recording"); });
+  await assert.rejects(waitUp(silent, Date.now(), "/set.als", { system: unreadable, timeout: 500 }),
+    /Live's updater ran as Live started.*Live's windows couldn't be read: no Screen Recording/);
 });
 
 test("answerFor discards changes and deletes temp recordings, and knows no other dialog", () => {

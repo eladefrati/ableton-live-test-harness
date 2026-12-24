@@ -29,6 +29,19 @@ Live does something unexpected.
   retries a failed start for 15 s.
 - While Live starts, AbletonOSC can answer while the LOM still reports a dialog with no
   message. The dialog is gone a second later. `relaunch.js` waits for it to go.
+- With an update downloaded, Live's log says "WebConnector: auto-update ready". About a second
+  after that Live quit, its updater, a process named `Ableton Swapper`, swapped the app for the
+  updated copy beside it, and ran for 4 s, nearly all of it deleting the old app
+  (`Swapper.txt` in the preferences folder; Live 13.0b31, macOS 26.7.2, Apple silicon). A Live
+  started while a process of that name runs stops at "There is an automatic update of Live
+  currently in progress. Press OK to close this dialog and then wait a few moments before
+  trying to restart Live again." It stays there after the process has ended. AbletonOSC
+  doesn't answer, Accessibility lists no window, and Live writes nothing to its log. Only the
+  window list shows it (untitled, 260 x 256 points), and a capture of it reads well. A quit
+  sent to that Live did nothing for 10 s, so `relaunch.js` killed it, and the next start was a
+  normal one (Live 13.0b32, with a stand-in process of that name, not a real update).
+  `relaunch.js` looks for the process before the start and while Live doesn't answer. If it
+  ran, `relaunch.js` reads Live's windows for that message.
 - After File > New Live Set (`clickMenu`) with unsaved changes, the LOM can't read or press
   Live's "Save changes?" dialog. It reports no message and no buttons. Call `saveSetAs` into
   a temp folder first. `openSetAndWait`'s path (opening a file) does get the message.

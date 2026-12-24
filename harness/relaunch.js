@@ -36,6 +36,10 @@
 // CrashDetection.cfg there exists only while Live runs and after it crashed or was killed (a
 // clean quit deletes it), so with no Live running it says the recovery data must go, whoever
 // stopped that Live.
+//
+// A Live started while an update of it is being put in place stops at a message saying so. The
+// run then stops too, naming it, with Live left as it is; another run after the update stops
+// that Live and starts the new one.
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -44,6 +48,8 @@ const { connect } = require("./live.js");
 const { osascript, liveApp, livePids, liveStartTime, sameFile, openInBackground, keepDisplayOn, SAVE_CHANGES, TEMP_FILES, tempFolder, emptyHarnessTemp } = require("./macos.js");
 const { preferencesFolder } = require("./settings.js");
 const { buildPluginSet, builtAt, checkPluginLoaded, writeSet } = require("./plugin.js");
+const { liveWindows, captureWindow } = require("./device-ui.js");
+const { run, helperBinary } = require("./tools.js");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -57,6 +63,10 @@ const EMPTY_SET = path.join(__dirname, "sets", "empty.als");
 // Live's default Temporary Folder; a different one set in Live's settings isn't followed.
 const RECORDINGS = path.join(os.homedir(), "Music", "Ableton", "Live Recordings");
 const LOCAL = path.join(__dirname, "local.json");
+// The program that puts a downloaded update in place once Live has quit. A Live started while
+// it runs stops at a message with this text, which isn't a LOM dialog (live-notes.md).
+const UPDATER = "Ableton Swapper";
+const UPDATE_MESSAGE = /automatic update of Live currently in progress/;
 
 // The Lives in /Applications, by path.
 function installedLives(folder = "/Applications") {
@@ -259,11 +269,50 @@ async function start(app, file) {
   }
 }
 
-async function waitUp(live, began, file) {
-  for (const deadline = Date.now() + START_MS; Date.now() < deadline; await sleep(1000)) {
+const updaterRuns = () => run("pgrep", ["-x", UPDATER]).then(() => true, () => false);
+
+// The text in Live's windows, read from a capture of each.
+async function windowText() {
+  const helper = await helperBinary(path.join(__dirname, "device-ui.swift"));
+  const folder = tempFolder("relaunch-text-");
+  try {
+    const text = [];
+    for (const { id } of await liveWindows()) {
+      const image = path.join(folder, `${id}.png`);
+      await captureWindow(image, { window: id });
+      text.push(...JSON.parse(await run(helper, ["text", image])).lines.map((line) => line.text));
+    }
+    return text.join(" ");
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+// Waits until the Live started at `began` answers, on `file` with no dialog open, and resolves
+// with how long that took. `updating` is whether Live's updater ran just before the start. If
+// it did, or runs while Live doesn't answer, Live's windows are read for its message that an
+// update is in progress. Without the updater they aren't, since a start takes seconds and
+// reading needs Screen Recording. `system` is what this uses of the machine, so a test can
+// stand in for it.
+async function waitUp(live, began, file, { updating = false, timeout = START_MS, system = { updaterRuns, windowText } } = {}) {
+  let unread = "";
+  for (const deadline = Date.now() + timeout; Date.now() < deadline; await sleep(1000)) {
     try {
       await live.query("/live/test");
     } catch {
+      updating = updating || await system.updaterRuns();
+      if (!updating) continue;
+      let text = "";
+      try {
+        text = await system.windowText();
+        unread = "";
+      } catch (error) {
+        unread = `. Live's windows couldn't be read: ${error.message}`; // one may have closed meanwhile
+      }
+      if (UPDATE_MESSAGE.test(text)) {
+        throw new Error("Live was started while an automatic update of it was being put in place, and stopped at its message "
+          + "saying so. Live is left running with it open: run relaunch.js again in a few moments, once the update is done");
+      }
       continue;
     }
     // While Live finishes starting, AbletonOSC can already answer and the LOM reports a
@@ -282,9 +331,10 @@ async function waitUp(live, began, file) {
     if (!sameFile(opened, file)) throw new Error(`Live opened ${opened || "a new set"}, not ${file}`);
     return Date.now() - began;
   }
-  throw new Error(`AbletonOSC didn't answer within ${START_MS / 1000} s of starting Live: AbletonOSC may not be `
+  throw new Error(`AbletonOSC didn't answer within ${timeout / 1000} s of starting Live: AbletonOSC may not be `
     + "a Control Surface in this Live (ask the user to select it), or a window Live shows at startup may be "
-    + "waiting (capture Live's window to see it)");
+    + "waiting (capture Live's window to see it)"
+    + (updating ? `. Live's updater ran as Live started, so that window may say that an update is in progress${unread}` : ""));
 }
 
 // Live builds a new track from the user's default track (User Library, Defaults/Creating
@@ -343,9 +393,10 @@ async function main(argv) {
     });
     let ms;
     try {
+      const updating = await updaterRuns();
       const began = Date.now();
       await start(app, file);
-      ms = await waitUp(live, began, file);
+      ms = await waitUp(live, began, file, { updating });
     } finally {
       if (display) display.stop();
     }
@@ -375,4 +426,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, stop, SUITE, installedLives, readApp, chooseLive };
+module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, stop, SUITE, installedLives, readApp, chooseLive };
