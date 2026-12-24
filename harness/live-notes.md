@@ -787,6 +787,13 @@ JUCE says the mouse was dragged (ADR-0025).
   `systemstatusd` used a whole core (macOS 26, Apple silicon). A recorder that watched its run
   only once it recorded outlived a killed run by as long as that. So `video.swift` watches the
   run from its start, and a recorder that isn't recording yet ends at once.
+- ScreenCaptureKit says "The user declined TCCs for application, window, display capture"
+  (-3801) also when Screen Recording is allowed: a recorder got it on an Intel Mac whose
+  `systemstatusd` was busy after a recording, and whose window lookups timed out (macOS 26). So
+  `video.swift` asks macOS whether the permission is there (`CGPreflightScreenCaptureAccess`)
+  and names it as missing only when it is. Otherwise its error says that macOS didn't list the
+  windows, with macOS's reason, and to try again in a minute (seen with a copy of the helper
+  that gets the error in place of the list).
 - `recordVideo` and `cli.js video --seconds` refuse a length that isn't a finite number of
   seconds above 0, and so does `video.swift`. The helper took `Infinity`, and only a stop
   would have ended that recording.

@@ -620,8 +620,9 @@ test("the helper's errors end it with status 1 once nothing reads its stderr, as
   assert.deepEqual({ code, signal }, { code: 1, signal: null });
 });
 
-// The helper with macOS's list of windows replaced by one that never comes, so nothing is
-// recorded. Built once, for the tests below.
+// The helper with macOS's list of windows replaced by one that never comes, or, with DECLINED in
+// its environment, by macOS's error that the user declined, so nothing is recorded. Built once,
+// for the tests below.
 let withoutList;
 function helperWithoutList() {
   withoutList ??= (async () => {
@@ -631,7 +632,9 @@ function helperWithoutList() {
     const parts = fs.readFileSync(path.join(__dirname, "..", "video.swift"), "utf8").split(asks);
     assert.equal(parts.length, 2, "video.swift asks for the list of windows once");
     const source = path.join(folder, "video-without-list.swift");
-    fs.writeFileSync(source, parts.join(`try await Task.sleep(for: .seconds(600))\n        ${asks}`));
+    fs.writeFileSync(source, parts.join(`if getenv("DECLINED") != nil { throw SCStreamError(.userDeclined) }
+        try await Task.sleep(for: .seconds(600))
+        ${asks}`));
     return require("../tools.js").helperBinary(source, folder);
   })();
   return withoutList;
@@ -652,4 +655,16 @@ test("a recorder whose run is killed before it records ends, though macOS's list
   assert.ok(running(recorder), "the recorder waits");
   run.kill("SIGKILL");
   assert.ok(await until(() => !running(recorder)), "the recorder ended within 5 s of its run");
+});
+
+test("a list of windows that macOS says the user declined is blamed on the permission only when the terminal app lacks it",
+  { skip: (!hasDeveloperTools && "no developer tools") || (before15 && "the helper needs macOS 15"), timeout: 300000 }, async (t) => {
+  const { execFile } = require("node:child_process");
+  const run = (file, args, env = {}) => new Promise((resolve) => execFile(file, args, { timeout: 30000, env: { ...process.env, ...env } }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
+  const { stdout } = await run("osascript", ["-l", "JavaScript", "-e", `ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]); $.CGPreflightScreenCaptureAccess()`]);
+  const { error, stderr } = await run(await helperWithoutList(), ["record", "/nowhere/a.mov", "screen", "1"], { DECLINED: "1" });
+  assert.equal(error?.code, 1);
+  t.diagnostic(`Screen Recording: ${stdout.trim()}. ${stderr.trim()}`);
+  if (stdout.trim() === "true") assert.match(stderr, /^macOS didn't list the windows to record, though the terminal app has Screen Recording: /);
+  else assert.match(stderr, /^Recording the screen needs Screen Recording for the terminal app: /);
 });

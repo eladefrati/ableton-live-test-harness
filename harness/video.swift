@@ -270,7 +270,11 @@ func record(_ file: URL, target: [String], seconds: Double, then finished: URL?)
     do {
         content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     } catch {
-        fail("Recording the screen needs Screen Recording for the terminal app: \(error.localizedDescription)")
+        // macOS says that the user declined also when its recording service was too slow to
+        // answer (live-notes.md), so what it says doesn't tell whether the permission is missing.
+        fail(CGPreflightScreenCaptureAccess()
+            ? "macOS didn't list the windows to record, though the terminal app has Screen Recording: \(error.localizedDescription). Its recording service may be busy. Try again in a minute"
+            : "Recording the screen needs Screen Recording for the terminal app: \(error.localizedDescription)")
     }
     let filter: SCContentFilter
     if target[0] == "window" {
