@@ -515,7 +515,7 @@ projects whose checks it runs beside it.
   a new one saved in a temp folder. The file the set was opened from is untouched.
 - `checks/pointer-guards.js`: checks what `device-ui.swift` posts and what it refuses, and
   what Stop on the pill of `computer-use-overlay.swift` and its stop key do, with real mouse
-  events. It runs only on the click host, with no Live, and takes about 290 s. Its cases are
+  events. It runs only on the click host, with no Live, and takes about 380 s. Its cases are
   listed at the top of the file.
 - `checks/file-drag.js`: checks the helper's file drag (ADR-0025) between two windows of its
   own (`checks/file-drag-windows.swift`), with real mouse events and no Live: the drop, a

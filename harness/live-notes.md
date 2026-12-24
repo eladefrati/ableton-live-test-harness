@@ -563,9 +563,16 @@ JUCE says the mouse was dragged (ADR-0025).
   second overlay's claim is refused (`eventHotKeyExistsErr`), its pill shows no key, and its
   Stop still stops its run. A program holding the key the ordinary way doesn't block the
   overlay and loses the key while the overlay holds it. A program holding it exclusively
-  makes the overlay's claim fail. An overlay killed with `SIGKILL` gives the key up, and so
+  makes the overlay's claim fail. A program that registers the key the ordinary way while
+  the overlay holds it succeeds, gets no press meanwhile, and gets the key once the overlay
+  has ended, as one that registered before the overlay does. One that tries to register it
+  exclusively then fails (`eventHotKeyExistsErr`), so it has no key afterwards unless it
+  tries again (macOS 26.7.3, Intel). An overlay killed with `SIGKILL` gives the key up, and so
   does one that has said its last words and still waits for its notification. Pressed with
-  Live in front, the key doesn't start Live's transport. Pressed during the overlay's start,
+  Live in front, the key doesn't start Live's transport, and with no overlay up neither the
+  key nor the key with Shift did anything in Live that its transport, tempo, tracks or
+  dialogs showed, where plain Space started the transport (Live 13.0b32). Pressed during
+  the overlay's start,
   the key is taken before its windows show. Posting the whole chord about 800 times a second
   held up the start by seconds. A claimed plain Escape caught an Escape posted with no
   modifiers, and the Escape that System Events types (`key code 53`), as the harness types

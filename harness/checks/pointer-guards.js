@@ -169,7 +169,7 @@
 // the one the overlay posts as it ends, run after the other click and drag cases, each waiting
 // for the banner of the case before to go.
 //
-// The check takes about 290 s. It takes the pointer, so it refuses, posting nothing, anywhere
+// The check takes about 380 s. It takes the pointer, so it refuses, posting nothing, anywhere
 // but on the click host ("clickHost" in harness/local.json). Exits 1 on failure.
 //
 //   node harness/checks/pointer-guards.js

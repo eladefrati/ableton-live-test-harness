@@ -29,8 +29,10 @@ so reaching Stop means competing with the run for the pointer. A key needs no po
    again once the overlay has ended. A program that holds the key exclusively already, as
    another run's overlay does, keeps it, and the claim fails. A program that holds it the
    ordinary way doesn't stop the claim, and gets no press while the overlay holds the key. A
-   program that tries to register the key while a run shows its pill fails. One that registers
-   it only once, as it starts, stays without it after the run. Once it has the key, the
+   program that tries to register the key exclusively while a run shows its pill fails. One
+   that tries only once, as it starts, stays without it after the run. One that registers it
+   the ordinary way then succeeds, and gets the key once the overlay has ended. Once it has
+   the key, the
    overlay claims the same key with Shift too, the same way, for the same press: a hot key
    takes a key only when the key carries exactly its modifiers, and a key pressed while the
    click helper holds Shift down for a Shift-click (ADR-0019) carries Shift. If that claim
@@ -84,9 +86,10 @@ events (`CGEvent`):
 - Claimed without the exclusive option, a key claimed by two programs went to both, with no
   error to either. Claimed against Spotlight's Command-Space, the key went to the program and
   Spotlight opened too. Spotlight's key is one of macOS's own shortcuts, not a hot key a
-  program registers, and the exclusive option isn't expected to keep it out. That wasn't
-  tried.
-- A claimed plain Escape (key code 53) caught an Escape posted with no modifiers.
+  program registers, and the exclusive option didn't keep it out: claimed exclusively, the
+  key still opened Spotlight.
+- A claimed plain Escape (key code 53) caught an Escape posted with no modifiers, and the
+  Escape that System Events types, as the harness types it.
 - With Live in front, the key stopped a run as Stop on the pill does, and once the overlay had
   ended it didn't start Live's transport (`harness/live-notes.md`).
 - With a program holding the key the ordinary way, the overlay still claimed it, and a press
@@ -102,10 +105,8 @@ These points are not proven:
 
 - A press on a real keyboard. Posted events take the same path through the window server,
   but only posted ones were tried.
-- That System Events, as the harness types Escape, posts it as the probe did, and so would be
-  caught by a claimed Escape.
-- macOS's default shortcuts. Only one Mac's settings were read, where nothing else
-  answered the key.
+- macOS's default shortcuts. Only two Macs' settings were read, where no shortcut uses the
+  key's modifiers together, and on one of them nothing else answered the key.
 
 These points also hold:
 
