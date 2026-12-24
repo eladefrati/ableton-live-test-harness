@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
 const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, updateRuns, updateReady, pendingUpdate, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
 const { Live } = require("../live.js");
 const { encode, decode } = require("../osc.js");
@@ -186,6 +187,19 @@ test("updateRuns tells the updater, and the connector of the app given only, fro
   assert.deepEqual(await of(connector(APP)), CONNECTOR);
   assert.deepEqual(await of(connector(other), `${updater} Two`), NOTHING);
   assert.equal(listings, 3);
+});
+
+test("updateRuns finds the connector of an app whose path isn't ASCII, whatever the locale", async (t) => {
+  // ps gives a program's name as it was started; each app's name is written in either Unicode form.
+  const { LANG, LC_ALL, LC_CTYPE } = process.env;
+  t.after(() => { for (const [name, value] of Object.entries({ LANG, LC_ALL, LC_CTYPE })) if (value !== undefined) process.env[name] = value; });
+  for (const name of ["LANG", "LC_ALL", "LC_CTYPE"]) delete process.env[name];
+  const app = `/Applications/M\u00fcsik ${process.pid}/Ableton Live 12 Standard.app`;
+  const child = spawn("/bin/sleep", ["30"], { argv0: `${app}/Contents/Ableton Web Connector`, stdio: "ignore" });
+  t.after(() => child.kill());
+  await new Promise((resolve) => child.once("spawn", resolve));
+  assert.equal((await updateRuns(app)).connector, true);
+  assert.equal((await updateRuns(app.normalize("NFD"))).connector, true);
 });
 
 test("a look at what runs that fails isn't taken for nothing running", async () => {

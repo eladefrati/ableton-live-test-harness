@@ -285,16 +285,22 @@ const updaterRuns = (find = () => run("pgrep", ["-x", UPDATER])) => find().then(
   throw error;
 });
 
+// ps escapes the characters that aren't ASCII unless the locale is a UTF-8 one, and a job started
+// by launchd or a bare ssh command has none.
+const listPrograms = () => run("ps", ["-axo", "comm="], { env: { ...process.env, LC_ALL: "en_US.UTF-8" } });
+
 // What runs of an update: { updater, connector }, the connector only if it is the one of the
 // Live at `app`; with no `app` it isn't looked for. Both are read from one listing of the
 // programs, since the connector ends just after it has started the updater, so that a look for
 // one and then the other could miss both. Rejects if it can't tell.
-async function updateRuns(app, list = () => run("ps", ["-axo", "comm="])) {
+async function updateRuns(app, list = listPrograms) {
   if (!app) return { updater: await updaterRuns(), connector: false };
-  const programs = (await list()).split("\n");
+  // One path can be written in two Unicode forms.
+  const programs = (await list()).normalize("NFC").split("\n");
+  const inside = `${app}/`.normalize("NFC");
   return {
     updater: programs.some((program) => path.basename(program) === UPDATER),
-    connector: programs.some((program) => path.basename(program) === CONNECTOR && program.startsWith(`${app}/`)),
+    connector: programs.some((program) => path.basename(program) === CONNECTOR && program.startsWith(inside)),
   };
 }
 

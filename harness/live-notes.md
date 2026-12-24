@@ -55,6 +55,8 @@ Live does something unexpected.
   start if none ran, it also waits for that Live's connector to start the updater, for up to
   10 s. Without that line and with no updater running it doesn't wait, so a copy an earlier
   update left doesn't matter.
+  It finds the connector by its path in `ps`, which writes characters that aren't ASCII escaped
+  when the locale isn't a UTF-8 one, so it gives `ps` one.
   If the updater runs while the new Live doesn't answer, `relaunch.js` reads Live's windows for
   that message while it goes on asking Live (`window-text.js`). A read that takes over 30 s is
   ended with all it started, and tried again. With a `screencapture` that never returned,
