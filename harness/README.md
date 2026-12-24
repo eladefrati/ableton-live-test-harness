@@ -601,7 +601,7 @@ projects whose checks it runs beside it.
     command that ends at once. Each must stop then, with its file finished.
   - Recordings by two copies of the helper, one that ignores the stream saying that it
     captures and one that ignores its first picture. A stop waits for both, so each must fail
-    within 15 s, saying which never came.
+    within 15 s of saying that it records, and say which never came.
   - A video around a command given Ctrl-C after 2 s, as a terminal gives it, to the run's
     whole process group. The command takes 1 s to clean up and exits 5. It must get one
     SIGINT, the status must come back, and the video must hold the clean-up. A

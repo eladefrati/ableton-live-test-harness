@@ -168,18 +168,21 @@ function helperWithLateReason(folder, ms) {
 }
 
 // Records Live's main window for 1 s with a copy of the helper, `name`, that ignores `signal`,
-// one of the two a stop waits for. It must end about 10 s after the stop, saying `reason`.
+// one of the two a stop waits for. It must end about 10 s after the stop, saying `reason`. The
+// time counts from when it says it records, since the start before that has no such limit.
 async function recordIgnoring(folder, name, signal, reason) {
   const helper = await changedHelper(folder, name, signal, "");
   const { id } = await liveMainWindow();
-  const started = Date.now();
-  const error = await tools.run(helper, ["record", path.join(folder, `${name}.mov`), "window", String(id), "1"])
-    .then(() => null, (e) => e);
-  const seconds = (Date.now() - started) / 1000;
+  const launched = Date.now();
+  let recording;
+  const error = await tools.run(helper, ["record", path.join(folder, `${name}.mov`), "window", String(id), "1"], {
+    started: (child) => child.stdout.once("data", () => { recording = Date.now(); }),
+  }).then(() => null, (e) => e);
+  const seconds = (Date.now() - recording) / 1000;
   if (!error) throw new Error("The helper ended with status 0");
   if (error.cause.code !== 1 || !error.stderr.includes(reason)) throw new Error(`The helper ended with status ${error.cause.code} and said: ${error.stderr.trim()}`);
-  if (seconds > 15) throw new Error(`The helper took ${seconds.toFixed(1)} s to end`);
-  return `ended after ${seconds.toFixed(1)} s: ${error.stderr.trim()}`;
+  if (!(seconds <= 15)) throw new Error(`The helper took ${seconds.toFixed(1)} s to end once it recorded`);
+  return `recorded ${((recording - launched) / 1000).toFixed(1)} s after its launch, ended ${seconds.toFixed(1)} s later: ${error.stderr.trim()}`;
 }
 
 const CASES = [
