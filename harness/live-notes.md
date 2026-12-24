@@ -903,6 +903,10 @@ JUCE says the mouse was dragged (ADR-0025).
   its edge. A device whose frame isn't wholly inside Live's window is refused before
   anything is captured, with an error that names it and says to bring it into view (seen in
   unit tests, not made to happen in Live).
+- A video that ScreenCaptureKit writes doesn't say its pixels per point, and its frames read as
+  72 dpi. So `video.swift` writes the scale into each finished video, as a metadata item of its
+  own, and `video-frame` gives its PNG that resolution on any Mac. A video whose recorder was
+  killed has none, and its frames read as 72 dpi (macOS 26).
 - `openrsync` with `--remove-source-files`, failing on one listed file it couldn't read,
   copied the other file it was given but didn't delete its source, and exited non-zero.
   `remote.sh` names what it copied, and a later run finds that name already on this Mac.

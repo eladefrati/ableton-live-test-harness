@@ -18,7 +18,8 @@
 // the display is kept on. A display that sleeps leaves the video on its last picture.
 //
 // frame saves the frame shown at <seconds> and prints {"at", "w", "h", "seconds"}: the time of
-// that frame, its size in pixels, and the video's length.
+// that frame, its size in pixels, and the video's length. The PNG has the resolution of the
+// display recorded, which record writes into the video.
 //
 // Errors go to stderr, with exit status 1.
 
@@ -51,11 +52,37 @@ func printJSON(_ value: Any) {
     fflush(stdout)
 }
 
+// The video's own record of its pixels per point, for the frames saved from it: a QuickTime
+// metadata item holding the number as text.
+let SCALE_KEY = AVMetadataIdentifier(rawValue: "mdta/com.ableton-live-test-harness.pixels-per-point")
+
+// Writes the number of pixels per point into a finished video, replacing its movie header.
+func setScale(_ scale: Double, of video: URL) throws {
+    let movie = try AVMutableMovie(url: video, options: nil, error: ())
+    let item = AVMutableMetadataItem()
+    item.identifier = SCALE_KEY
+    item.dataType = kCMMetadataBaseDataType_UTF8 as String
+    item.value = String(scale) as NSString
+    movie.metadata += [item]
+    try movie.writeHeader(to: video, fileType: .mov, options: .addMovieHeaderToDestination)
+}
+
+// The number setScale wrote into the video, or 1 if there is none, as in one whose recorder was
+// killed.
+func scale(of video: AVAsset) async -> Double {
+    guard let items = try? await video.load(.metadata),
+          let item = AVMetadataItem.metadataItems(from: items, filteredByIdentifier: SCALE_KEY).first,
+          let text = try? await item.load(.stringValue), let scale = Double(text), scale > 0 else { return 1 }
+    return scale
+}
+
 final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOutputDelegate {
     let file: URL
     let seconds: Double
     // What the file is renamed to once it is finished, if anything.
     let finished: URL?
+    // The display's pixels per point as the recording started.
+    let scale: Double
     var stream: SCStream?
     var output: SCRecordingOutput?
     var stopping = false
@@ -80,10 +107,11 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
         set { lock.withLock { endedEarly = newValue } }
     }
 
-    init(file: URL, seconds: Double, finished: URL?) {
+    init(file: URL, seconds: Double, finished: URL?, scale: Double) {
         self.file = file
         self.seconds = seconds
         self.finished = finished
+        self.scale = scale
     }
 
     // The window recorded and the display its place is counted from, or nil for the display.
@@ -229,6 +257,12 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
         let file = self.file
         let finished = self.finished
         Task {
+            // A video without it is still whole, and its frames read as 72 dpi.
+            do {
+                try setScale(self.scale, of: file)
+            } catch {
+                complain("The video's scale couldn't be written into it: \(error.localizedDescription)")
+            }
             let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
             guard let duration = try? await AVURLAsset(url: file).load(.duration) else {
                 fail("The recording finished, but \(file.path) can't be read as a video")
@@ -400,7 +434,7 @@ func record(_ file: URL, target: [String], seconds: Double, then finished: URL?)
     let width = Int((size.width * scale).rounded())
     let height = Int((size.height * scale).rounded())
     await MainActor.run {
-        let made = Recorder(file: file, seconds: seconds, finished: finished)
+        let made = Recorder(file: file, seconds: seconds, finished: finished, scale: Double(scale))
         made.window = watched
         recorder = made
         do {
@@ -427,7 +461,11 @@ func frame(_ video: URL, at seconds: Double, to png: URL) async {
     generator.requestedTimeToleranceAfter = .zero
     do {
         let (image, actual) = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
-        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        // At its resolution, as a still has: 144 dpi for a display of 2 pixels per point.
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        let scale = await scale(of: asset)
+        bitmap.size = NSSize(width: Double(image.width) / scale, height: Double(image.height) / scale)
+        guard let data = bitmap.representation(using: .png, properties: [:])
         else { fail("Couldn't encode the frame at \(seconds) s as a PNG") }
         try data.write(to: png)
         printJSON(["at": actual.seconds, "w": image.width, "h": image.height, "seconds": duration.seconds])

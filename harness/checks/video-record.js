@@ -244,6 +244,9 @@ const CASES = [
       if (Math.abs(frame.w / frame.h - window.w / window.h) > 0.01 || frame.w % window.w !== 0) {
         throw new Error(`A frame is ${frame.w}x${frame.h} pixels, the window ${window.w}x${window.h} points`);
       }
+      // And it says so, as a still does: 72 dpi for each pixel per point.
+      const dpi = Number((await tools.run("sips", ["-g", "dpiWidth", frame.file])).match(/dpiWidth: ([\d.]+)/)[1]);
+      if (Math.round(dpi) !== 72 * (frame.w / window.w)) throw new Error(`A frame of ${frame.w / window.w} pixels per point says ${dpi} dpi`);
       return `${result.seconds.toFixed(2)} s, ${result.bytes} bytes; ${await frames(file, timesIn(result.seconds))}`;
     },
   },

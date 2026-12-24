@@ -348,7 +348,8 @@ projects whose checks it runs beside it.
   with `{file, at, w, h, seconds}`, where `seconds` is the video's length. `videoFrame` is
   how an agent, which can't watch a video, sees what a video shows. With no `png`, the frame
   goes to the captures folder, named as other captures are: the time, then
-  `<video's name>-<seconds>s.png`. Both need macOS 15 or later, and are refused below it
+  `<video's name>-<seconds>s.png`. The PNG has the resolution of the display recorded (144 dpi
+  at 2 pixels per point), as a still has. Both need macOS 15 or later, and are refused below it
   with that reason. The helper (`video.swift`) is built with `swiftc` on first use, as the
   click helper is. A recording also needs what "What Live needs" lists for it.
 - `captures.js`: where a capture given no path goes, from `cli.js`'s `capture`,
@@ -644,9 +645,9 @@ projects whose checks it runs beside it.
 
   Each video must be within 0.6 s of its length. The one around the command must be within
   1.2 s over its length, and the Ctrl-C one at least 2.4 s long. A window's frames must be
-  the window's size at the display's scale. Each video must have a frame at each time
-  checked, saved beside it. The frames of a video that moved, at each second and every 0.25 s
-  of its last one, must each differ from the one before. So a video that froze, as one does
+  the window's size at the display's scale, and say that resolution. Each video must have a
+  frame at each time checked, saved beside it. The frames of a video that moved, at each second
+  and every 0.25 s of its last one, must each differ from the one before. So a video that froze, as one does
   while the display sleeps, fails, unless it froze in its last 0.5 s.
   The check also runs `cli.js video`, `capture`, and `video-frame` with no file. Each must
   save to the captures folder, moved out of its unfinished folder, and say where. The check
