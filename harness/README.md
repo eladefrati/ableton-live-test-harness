@@ -233,7 +233,9 @@ projects whose checks it runs beside it.
   A plug-in's own window, where its editor opens (ADR-0008):
   `openPluginWindow(live, {track, device, size, controls})` selects the device and opens the
   window if it isn't open, through Accessibility, with no pointer. It resolves with an object
-  with these methods:
+  with the methods below. Opening or closing the window, like a press, a text read or a
+  capture of a device's panel, selects the device and its track first, and throws
+  `DeviceUiError` if Live leaves another track selected.
 
   - `press(name)` clicks a control. Any option but `{right: true}` throws.
   - `press(name, {right: true})` right-clicks a control: the right button pressed and

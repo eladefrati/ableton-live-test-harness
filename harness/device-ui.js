@@ -942,6 +942,21 @@ async function captureWindow(file, { window: id } = {}, system = machine) {
   return window;
 }
 
+// Selects `device` and its track, whose devices Device Detail then shows, and reads the track
+// back, since Live can leave the selection where it was with no error (live-notes.md). The
+// track is read after both are set, because selecting a device of a track selected that track
+// where selecting the track had not. Throws if another track is selected.
+async function selectDevice(live, track, device) {
+  live.send("/live/view/set/selected_track", track);
+  live.send("/live/view/set/selected_device", track, device);
+  await live.sync();
+  try {
+    await live.selectTrack(track);
+  } catch (error) {
+    throw new DeviceUiError(error.message, { cause: error });
+  }
+}
+
 class DeviceUi {
   constructor(live, { track, device, title, controls, width }, system) {
     Object.assign(this, { live, track, device, title, controls, width, system });
@@ -952,9 +967,7 @@ class DeviceUi {
   // device can scroll the view. The device's title must be unique on its track.
   async locate() {
     await this.system.wake();
-    this.live.send("/live/view/set/selected_track", this.track);
-    this.live.send("/live/view/set/selected_device", this.track, this.device);
-    await this.live.sync();
+    await selectDevice(this.live, this.track, this.device);
     const window = await this.system.window();
     const frame = await this.system.device(this.title);
     return {
@@ -1121,9 +1134,7 @@ class PluginWindow {
   // The Show/Hide Plug-In Window button is found among the selected track's devices.
   async setOpen(open) {
     await this.system.wake();
-    this.live.send("/live/view/set/selected_track", this.track);
-    this.live.send("/live/view/set/selected_device", this.track, this.device);
-    await this.live.sync();
+    await selectDevice(this.live, this.track, this.device);
     if ((await this.system.pluginWindow(open ? "open" : "close", this.name)) !== open) {
       throw new DeviceUiError(`${this.name}'s window didn't ${open ? "open" : "close"}`);
     }
