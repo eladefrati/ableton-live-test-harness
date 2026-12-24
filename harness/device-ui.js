@@ -973,7 +973,9 @@ async function selectDevice(live, track, device) {
   live.send("/live/view/set/selected_device", track, device);
   await live.sync();
   const [selected] = await live.query("/live/view/get/selected_track");
-  if (selected !== track) throw new DeviceUiError(`Track ${track} could not be selected: track ${selected} is`);
+  // Live takes an index below 0 as counted from the end, and reads it back from the start.
+  const wanted = track < 0 ? (await live.query("/live/song/get/num_tracks"))[0] + track : track;
+  if (selected !== wanted) throw new DeviceUiError(`Track ${track} could not be selected: track ${selected} is`);
 }
 
 class DeviceUi {

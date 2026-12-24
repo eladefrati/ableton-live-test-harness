@@ -117,6 +117,7 @@ const fakeLive = (className = "MxDeviceAudioEffect") => {
     sync: async () => {},
     query: async (address) => {
       if (address === "/live/view/get/selected_track") return [live.selected];
+      if (address === "/live/song/get/num_tracks") return [8];
       return address === "/live/device/get/class_name" ? [1, 1, className] : [1, "Drum Rack", TITLE];
     },
   };
@@ -918,6 +919,17 @@ test("a plug-in's window isn't opened or closed while Live leaves another track 
   window.live.selected = 3;
   await assert.rejects(window.close(), isUnselected(0, 3));
   assert.deepEqual(system.calls, [["button", "open", "Plugin"]]);
+});
+
+test("a device on a track given from the end, as Live takes an index below 0, is pressed once Live reads that track back from the start, and refused on another", async () => {
+  const system = fakeMachine({ info: "Knob" });
+  const live = Object.assign(fakeLive(), { selected: 7 });
+  const ui = await openDeviceUi(live, { track: -1, device: 1, controls: { Knob: { x: 50, y: 36, info: "Knob" } } }, system);
+  await ui.press("Knob");
+  assert.equal(clicks(system).length, 1);
+  live.selected = 6;
+  await assert.rejects(ui.press("Knob"), isUnselected(-1, 6));
+  assert.equal(clicks(system).length, 1);
 });
 
 test("a press, a text read and a capture of a device are refused while Live leaves another track selected, with nothing hovered, read or captured", async () => {
