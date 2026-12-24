@@ -29,8 +29,11 @@ Live does something unexpected.
   retries a failed start for 15 s.
 - While Live starts, AbletonOSC can answer while the LOM still reports a dialog with no
   message. The dialog is gone a second later. `relaunch.js` waits for it to go.
-- With an update ready, Live's log says "WebConnector: auto-update ready". Once that Live has
-  quit, `Ableton Web Connector`, a program inside the app, starts the updater, a process named
+- With an update ready, `wc.log` in Live's preferences folder says "Notifying Live that the
+  update is ready to apply". It did all 46 times an updater was started in one Mac's logs (Live
+  12.0 to 13.0b31). Live's own log says "WebConnector: auto-update ready", but not in the
+  versions before 12.2.5, and it can come many seconds later. Once that Live has quit,
+  `Ableton Web Connector`, a program inside the app, starts the updater, a process named
   `Ableton Swapper`, and ends. The updater swaps the app for the updated copy beside it
   (`.<Live's app name>_updated.app`) and deletes the old app, which takes nearly all of its
   time. In one Mac's logs (`Swapper.txt` and `wc.log` in the preferences folders, Live 12.0 to
@@ -47,9 +50,10 @@ Live does something unexpected.
   was a normal one (Live 13.0b32, macOS 26.7.2, Apple silicon, with a stand-in process of that
   name, not a real update).
   `relaunch.js` waits before the start until no updater runs, up to 60 s, and then fails
-  without starting Live. If the Live it quit had logged an update as ready in that session, it
-  also waits for that Live's connector to start the updater, for up to 10 s. Without that line
-  and with no updater running it doesn't wait, so a copy an earlier update left doesn't matter.
+  without starting Live. If `wc.log` has an update ready in the last session of the Live it quit, or of the Live to
+  start if none ran, it also waits for that Live's connector to start the updater, for up to
+  10 s. Without that line and with no updater running it doesn't wait, so a copy an earlier
+  update left doesn't matter.
   If the updater runs while the new Live doesn't answer, `relaunch.js` reads Live's windows for
   that message while it goes on asking Live (`window-text.js`). A read that takes over 30 s is
   ended with all it started, and tried again. With a `screencapture` that never returned,

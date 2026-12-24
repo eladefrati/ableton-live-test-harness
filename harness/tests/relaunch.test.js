@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
 const path = require("node:path");
-const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updateRuns, updateReady, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
+const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updateRuns, updateReady, pendingUpdate, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
 const { Live } = require("../live.js");
 const { encode, decode } = require("../osc.js");
 const { tempFolder } = require("./temp-folder.js");
@@ -120,16 +120,21 @@ test("waitUp asks Live once more at the end of its time if the updater ran, and 
 });
 
 // waitForUpdate on a machine where looks[0] is what of an update runs at its first look
-// (updateRuns), looks[1] at its second, and so on, the last staying: what it says, the app it
-// asks about, and its promise.
+// (updateRuns), or the error it fails with, looks[1] at its second, and so on, the last staying:
+// what it says, the apps it asks about, how many looks are left, and its promise.
 const UPDATER = { updater: true, connector: false };
 const CONNECTOR = { updater: false, connector: true };
 const NOTHING = { updater: false, connector: false };
 function waitingFor([...looks], { pending = null, ...options } = {}) {
   const said = [];
   const asked = new Set();
-  const runs = async (app) => { asked.add(app); return looks.length > 1 ? looks.shift() : looks[0]; };
-  return { said, asked, waited: waitForUpdate(pending, (text) => said.push(text), { runs, everyMs: 5, ...options }) };
+  const runs = async (app) => {
+    asked.add(app);
+    const look = looks.length > 1 ? looks.shift() : looks[0];
+    if (look instanceof Error) throw look;
+    return look;
+  };
+  return { said, asked, left: () => looks.length, waited: waitForUpdate(pending, (text) => said.push(text), { runs, everyMs: 5, ...options }) };
 }
 const APP = "/Applications/Ableton Live 12 Standard.app";
 
@@ -183,17 +188,37 @@ test("updateRuns tells the updater, and the connector of the app given only, fro
   assert.equal(listings, 3);
 });
 
-test("updateReady reads the last session of Live's log only, and only Live's own line", (t) => {
-  const log = path.join(tempFolder(t), "Log.txt");
-  const at = "2030-01-02T03:04:05.678901: info: ";
-  const started = `${at}Started: Live 12.4.3 Build: 2030-01-01_abc\n`;
-  const ready = `${at}WebConnector: auto-update ready\n`;
+test("pendingUpdate is the Live that ran, or the one about to start if none did, when its connector had an update ready", async (t) => {
+  const folder = tempFolder(t);
+  const ready = "INFO:2030-01-02 03:04:05,678:abl.webconnector.main:Start\nINFO:2030-01-02 03:04:06,678:abl.webconnector.main:Notifying Live that the update is ready to apply\n";
+  // Each app's preferences folder is found before Live quits: the update then changes its version.
+  let updated = false;
+  const folderOf = async (app) => path.join(folder, `${path.basename(app)}${updated ? " new" : ""}`);
+  for (const name of ["Old.app", "New.app"]) fs.mkdirSync(path.join(folder, name));
+  const pending = async (running, app) => {
+    updated = false;
+    const find = await pendingUpdate(running, app, folderOf);
+    updated = true;
+    return find();
+  };
+  assert.equal(await pending("/A/Old.app", "/A/New.app"), null);
+  fs.writeFileSync(path.join(folder, "Old.app", "wc.log"), ready);
+  assert.equal(await pending("/A/Old.app", "/A/New.app"), "/A/Old.app");
+  assert.equal(await pending(null, "/A/New.app"), null);
+  assert.equal(await pending(null, "/A/Old.app"), "/A/Old.app");
+  assert.equal(await (await pendingUpdate(null, "/A/Old.app", async () => { throw new Error("no Info.plist"); }))(), null);
+});
+
+test("updateReady reads the last session of the connector's log only", (t) => {
+  const log = path.join(tempFolder(t), "wc.log");
+  const line = (text) => `INFO:2030-01-02 03:04:05,678:abl.webconnector.${text}\n`;
+  const started = line("main:Start");
+  const ready = line("main:Notifying Live that the update is ready to apply");
   const written = (text) => { fs.writeFileSync(log, text); return updateReady(log); };
-  assert.equal(written(started + ready), true);
-  assert.equal(written(`${started}${ready}${at}Live App: GlobalExit(): End (0)\n`), true);
+  assert.equal(written(started + ready + line("main:Waiting for Live to terminate")), true);
+  assert.equal(written(`${started}${ready}${line("main:End")}`), true);
   assert.equal(written(started + ready + started), false);
-  assert.equal(written(`${started}${at}WebConnector: auto-update available: 12.4.5\n`), false);
-  assert.equal(written(`${started}${at}Python: INFO:x:1 - WebConnector: auto-update ready\n`), false);
+  assert.equal(written(started + line("auto_updates:Found update to 12.4.5")), false);
   assert.equal(updateReady(`${log}.missing`), false);
 });
 

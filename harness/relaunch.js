@@ -38,7 +38,7 @@
 // stopped that Live.
 //
 // A Live started while an update of it is being put in place stops at a message saying so. So
-// the run waits for an update that is running, or that the Live it quit had ready, to finish
+// the run waits for an update that is running, or that the Live that quit had ready, to finish
 // before it starts Live, up to UPDATE_MS, and fails with Live not started if it goes on longer.
 // If the message comes up all the same, the run names it and stops, with Live left as it is;
 // another run stops that Live and starts the new one.
@@ -293,8 +293,8 @@ async function updateRuns(app, list = () => run("ps", ["-axo", "comm="])) {
   };
 }
 
-// Whether the last session in Live's log `file` had an update ready, which is put in place once
-// that Live has quit. False if there is no log to read.
+// Whether the last session in a connector's log `file` had an update ready, which is put in place
+// once that Live has quit. False if there is no log to read.
 function updateReady(file) {
   let log;
   try {
@@ -302,12 +302,22 @@ function updateReady(file) {
   } catch {
     return false;
   }
-  return /^\S+ info: WebConnector: auto-update ready$/m.test(log.slice(log.lastIndexOf(": info: Started: Live ")));
+  return log.slice(log.lastIndexOf("abl.webconnector.main:Start\n")).includes("abl.webconnector.main:Notifying Live that the update is ready to apply\n");
+}
+
+// Resolves with a function that gives the path of the Live whose update is pending, or null:
+// `running`, the Live this run quits, or `app`, the one it starts, when none ran, since that one
+// may have quit a moment before. Call this before Live quits, since an update changes the app's
+// version, which names its preferences folder, and the function once it has.
+async function pendingUpdate(running, app, folderOf = preferencesFolder) {
+  const live = running || app;
+  const folder = await folderOf(live).catch(() => null);
+  return () => (folder && updateReady(path.join(folder, "wc.log")) ? live : null);
 }
 
 // Waits until no update of Live is being put in place, which a Live started meanwhile would
 // stop at, and says so if there is one. Call it once Live has quit. `pending` is the path of the
-// Live that quit if it had an update ready (updateReady), or null. Then its connector is waited
+// Live whose update is pending, or null (pendingUpdate). Then its connector is waited
 // for too, until it has started the updater, for up to `connectorMs`. With nothing pending and
 // no updater running this is one look. Throws if the updater itself still runs after `timeout`.
 async function waitForUpdate(pending, say, { runs = updateRuns, timeout = UPDATE_MS, connectorMs = CONNECTOR_MS, everyMs = 200 } = {}) {
@@ -449,11 +459,9 @@ async function main(argv) {
   try {
     // Built before Live is quit, so a plug-in that can't be found or read leaves Live as it is.
     const plugin = name ? await buildPluginSet(name) : null;
-    // Found before Live quits, since an update changes the app's version, which names the folder.
-    const prefs = running && (await preferencesFolder(running).catch(() => null));
+    const pending = await pendingUpdate(running, app);
     if (pids.length === 1) await stop(live, pids[0], forceKill, say);
     else say("info Live is not running");
-    const pending = prefs && updateReady(path.join(prefs, "Log.txt")) ? running : null;
     discardRecovery(await preferencesFolder(app), say);
     const file = freshSet(say, plugin);
     // The display stays on until Live is up, since a Live started while it slept never redraws
@@ -464,7 +472,7 @@ async function main(argv) {
     });
     let ms;
     try {
-      await waitForUpdate(pending, say);
+      await waitForUpdate(pending(), say);
       const began = Date.now();
       await start(app, file);
       ms = await waitUp(live, began, file);
@@ -497,4 +505,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updateRuns, updateReady, stop, SUITE, installedLives, readApp, chooseLive };
+module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updateRuns, updateReady, pendingUpdate, stop, SUITE, installedLives, readApp, chooseLive };
