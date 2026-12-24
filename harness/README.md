@@ -310,7 +310,8 @@ projects whose checks it runs beside it.
   recording now, and `done()` waits for it to end by itself. Both resolve with
   `{file, seconds, bytes}`, the video's length and size, and `early`, the reason, when it
   ended before it was stopped. A window recording ends when its window closes (a relaunch of
-  Live closes the main window).
+  Live closes the main window), moves or changes size, and `early` says which. A check that
+  moves a plug-in's window (`moveTo`) records with `screen` instead (`cli.js video --screen`).
   A window is recorded alone, as `captureWindow` captures it: behind other windows, without
   the overlay's glow and pill, and without the menus, dialogs, and other windows that open
   over it, each a window of its own. The screen has everything on it, those, the glow, the
@@ -341,8 +342,8 @@ projects whose checks it runs beside it.
   `.unfinished`, until the folder's prune deletes it (`captures.js`). The helper runs in a
   session of its own, a process group with no terminal, so Ctrl-C on the run doesn't reach
   it. The run stops it. A plug-in's own window shows only while Live is in front (ADR-0008),
-  so recording it needs Live in front throughout. While Live isn't, the video stays on the
-  window's last picture, and the result doesn't say so.
+  so recording it needs Live in front throughout. While Live isn't, the video is black, and
+  the result doesn't say so.
   `videoFrame(file, seconds, png)` saves the frame the video shows at that time. It resolves
   with `{file, at, w, h, seconds}`, where `seconds` is the video's length. `videoFrame` is
   how an agent, which can't watch a video, sees what a video shows. With no `png`, the frame
@@ -632,9 +633,10 @@ projects whose checks it runs beside it.
   - A video whose run's stderr closes after 2 s, as an ssh session's does when it ends. The
     recording must end then.
   - A video of a window that closes after 2 s, a panel of its own
-    (`checks/pointer-target.swift`). The result must say that the video ended early. It must
-    say so too when the reason comes 0.5 s late, after the file is finished (a copy of the
-    helper built with that delay).
+    (`checks/pointer-target.swift`), and one of such a window that is stopped as it closes. Each
+    result must say that the video ended early, and macOS must be told that each has stopped.
+  - A video of AUDelay's window, which the check moves after 2 s. It must end there, say that
+    the window moved, and macOS must be told that it has stopped.
   - A video whose run is killed after 3 s. Its helper must end within 15 s, with the file
     whole and 3 s long.
 

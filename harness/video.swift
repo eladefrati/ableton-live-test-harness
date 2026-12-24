@@ -8,7 +8,8 @@
 // (the captures folder writes in a hidden folder until then), at most 30 frames a second, the pointer included. A window is
 // recorded alone, behind other windows too; the display with everything on it. It prints
 // "recording" once the file has started, and on stopping one JSON line: {"seconds", "bytes"},
-// with "early", the reason, when the stream ended before it was stopped (its window closed).
+// with "early", the reason, when it ended before it was stopped (its window closed, moved or
+// changed size).
 // It stops after <seconds>, on SIGINT, SIGTERM or SIGHUP, when the process that started it
 // ends, or when nothing reads the run's output any more (fd 3, below), and finishes the file
 // each time. While it still waits for macOS's list of windows, it ends at once, with no file.
@@ -85,10 +86,52 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
         self.finished = finished
     }
 
+    // The window recorded and the display its place is counted from, or nil for the display.
+    var window: (id: CGWindowID, display: CGRect)?
+    let config = SCStreamConfiguration()
+    var windowWatch: DispatchSourceTimer?
+
+    // Where the window is on its display, in points, or nil once it is gone, not only off screen.
+    func place() -> CGRect? {
+        guard let window else { return nil }
+        // The function takes the ids themselves in place of the array's pointers.
+        var ids: [UnsafeRawPointer?] = [UnsafeRawPointer(bitPattern: UInt(window.id))]
+        guard let found = CGWindowListCreateDescriptionFromArray(CFArrayCreate(nil, &ids, 1, nil)) as? [[String: Any]],
+              let bounds = found.first?[kCGWindowBounds as String],
+              let rect = CGRect(dictionaryRepresentation: bounds as! CFDictionary) else { return nil }
+        return rect.offsetBy(dx: -window.display.minX, dy: -window.display.minY)
+    }
+
+    // Why the window can be recorded no further, or nil while it can. The part of the display that
+    // is recorded can't follow it: a change to a stream's configuration ends its recording.
+    func whyWindowEnds() -> String? {
+        guard window != nil else { return nil }
+        guard let place = place() else { return "The window closed" }
+        if place.size != config.sourceRect.size { return "The window changed size" }
+        return place == config.sourceRect ? nil : "The window moved"
+    }
+
+    // Looks at the window every 100 ms, and stops once it can be recorded no further.
+    func watchWindow() {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(100))
+        timer.setEventHandler { [self] in
+            if stopping || whyWindowEnds() != nil {
+                timer.cancel()
+                stop()
+            }
+        }
+        timer.resume()
+        windowWatch = timer
+    }
+
     func start(filter: SCContentFilter, width: Int, height: Int) throws {
-        let config = SCStreamConfiguration()
         config.width = width
         config.height = height
+        if let place = place() {
+            config.sourceRect = place
+            config.ignoreShadowsDisplay = true
+        }
         config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
         config.showsCursor = true
         config.queueDepth = 6
@@ -109,6 +152,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
             DispatchQueue.main.async {
                 self.capturing = true
                 self.stopIfReady()
+                if self.window != nil { self.watchWindow() }
             }
         }
     }
@@ -119,6 +163,7 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
     // before the other can't be finished, so a stop waits for both.
     func stop() {
         guard !stopping, stream != nil else { return }
+        if let why = whyWindowEnds() { early = why }
         stopped = true
         awaitFinish()
         stopWaits = true
@@ -152,8 +197,8 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
         }
     }
 
-    // A window that closes ends the stream. The file is finished as on a stop, and the result
-    // says why it ended early.
+    // A stream that macOS ends, as when its display goes. The file is finished as on a stop, and
+    // the result says why it ended early.
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         complain("The recording stopped: \(error.localizedDescription)")
         early = error.localizedDescription
@@ -327,20 +372,36 @@ func record(_ file: URL, target: [String], seconds: Double, then finished: URL?)
             : "Recording the screen needs Screen Recording for the terminal app: \(error.localizedDescription)")
     }
     let filter: SCContentFilter
+    let size: CGSize
+    let watched: (id: CGWindowID, display: CGRect)?
     if target[0] == "window" {
         guard let id = UInt32(target[1]), let window = content.windows.first(where: { $0.windowID == id })
         else { fail("No window \(target[1]) is on screen") }
-        filter = SCContentFilter(desktopIndependentWindow: window)
+        // The display that shows the most of it, with that window alone. A stream of the window
+        // itself ends with it, and macOS is then never told that the capture has stopped, which
+        // makes every later one slower (live-notes.md).
+        let area = { (display: SCDisplay) in
+            let shown = display.frame.intersection(window.frame)
+            return shown.isNull ? 0 : shown.width * shown.height
+        }
+        guard let display = content.displays.max(by: { area($0) < area($1) })
+        else { fail("No display is available to record window \(target[1]) on") }
+        filter = SCContentFilter(display: display, including: [window])
+        size = window.frame.size
+        watched = (id, display.frame)
     } else {
         guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() })
         else { fail("The main display isn't available to record") }
         filter = SCContentFilter(display: display, excludingWindows: [])
+        size = display.frame.size
+        watched = nil
     }
     let scale = CGFloat(filter.pointPixelScale)
-    let width = Int((filter.contentRect.width * scale).rounded())
-    let height = Int((filter.contentRect.height * scale).rounded())
+    let width = Int((size.width * scale).rounded())
+    let height = Int((size.height * scale).rounded())
     await MainActor.run {
         let made = Recorder(file: file, seconds: seconds, finished: finished)
+        made.window = watched
         recorder = made
         do {
             try made.start(filter: filter, width: width, height: height)

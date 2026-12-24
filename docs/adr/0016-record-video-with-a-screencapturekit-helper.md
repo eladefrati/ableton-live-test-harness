@@ -41,8 +41,12 @@ and it marks every run log as made with uncommitted changes.
    `screencapture -l` captures it, behind other windows and without harness-computer-use's
    border and pill. **The whole main display on request,** for what the window leaves out:
    the menus, dialogs, and other windows that open over it, each a window of its own, and also
-   the border, the pill, and other apps. A window recording ends when its window closes, and its
-   result says so.
+   the border, the pill, and other apps. A window recording ends when its window closes, moves,
+   or changes size, and its result says so. The window is recorded through its display, by a
+   filter that shows it alone, and the recorder stops the stream itself. A stream of the window
+   ends with it, and macOS is then never told that the capture has stopped, which makes every
+   later capture on that Mac slower. A stream's configuration can't change while it records, so
+   the recording can't follow a window that moves.
 3. **The display is woken before a recording, after the helper is built, and kept on during
    it.** A recording made while it sleeps holds its last picture.
 4. **macOS 15 or later,** where `SCRecordingOutput` exists. An older Mac is refused with that
@@ -62,6 +66,10 @@ and it marks every run log as made with uncommitted changes.
 
 ## Alternatives considered
 
+- **A stream of the window itself.** It follows a window that moves. macOS isn't told of its
+  stop when the window closes first, and the recorder can't tell it: its stop is refused by then.
+- **The window through its display, with the file written by the recorder (`AVAssetWriter`).** It
+  could follow the window. It has the drawbacks of that writer, below.
 - **`screencapture -v`.** It is stock and can record one window. It says nothing when it has
   started (about 0.4 s after launch, measured), and it leaves no file at all when it ends by
   SIGTERM or SIGKILL. It cuts the file short silently where the display went to sleep.

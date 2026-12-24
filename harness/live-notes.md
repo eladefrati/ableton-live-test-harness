@@ -762,21 +762,34 @@ JUCE says the mouse was dragged (ADR-0025).
   display from idle sleep while it records. A display put to sleep on purpose (`pmset
   displaysleepnow`) still sleeps, up to about a second late, and the video freezes from then
   on, a freeze that `harness/checks/video-record.js` catches by comparing frames.
-- A window that closes ends its recording with two callbacks from ScreenCaptureKit, on queues
-  of its own: the stream's error, which has the reason, and the file finished. The error came
-  first by 26 to 40 ms in 6 runs, but nothing orders them. With the error held up in the
-  helper, the file was finished without waiting for it, and the result didn't say that the
-  recording ended early. So `video.swift` takes a file finished before any stop as ended early,
-  and waits up to 2 s for the reason, or else says "The stream ended before it was stopped"
-  (macOS 26, Intel Mac).
+- A stream that macOS ends calls back twice, on queues of its own: the stream's error, which has
+  the reason, and the file finished. Nothing orders the two. Seen when a window closed under a
+  stream of its own, the error came first by 26 to 40 ms on an Intel Mac, and either came first,
+  within a few ms, on an Apple silicon one. So `video.swift` takes a file finished before any
+  stop as ended early, and waits up to 2 s for the reason, or else says "The stream ended before
+  it was stopped" (macOS 26). It no longer makes such a stream (below).
+- `video.swift` records a window through its display: a filter that shows only that window, and
+  the part of the display the window is on. A stream of the window itself ends with it, and
+  macOS isn't told that it has stopped (below), while this one goes on, so `video.swift` looks
+  every 100 ms whether the window is still there, and stops the stream itself. macOS was told of
+  the stop for 20 of 20 windows that closed. The picture is the one a stream of the window
+  gives: Live's main window, in front and behind another app, had no pixel different, and a
+  plug-in's window differed only by rounding. A window that Live hides is black, where a stream
+  of the window froze.
+  A change to a stream's configuration ends its recording, says Apple's header, and did, and
+  once crashed `replayd`. So the part recorded can't follow the window, and a recording whose
+  window moves or changes size ends there with `early`, "The window moved" or "The window
+  changed size". A check that moves a plug-in's window (ADR-0026) records with `--screen`
+  (Live 13.0b32, macOS 26, Intel Mac).
 - Each capture that macOS isn't told has stopped makes every later one slower. Its recording
   service, `replayd`, tells `systemstatusd` when a capture starts and when it stops, a still's
   too. `systemstatusd` keeps a list, and works through it at each. It can't be ended, by root
   either. `kill -9` of `replayd`, which runs as the user, clears the list and cuts off any
   recording under way. macOS starts it again within 2 s. A plain `kill` does nothing. Two cases
   leave an entry:
-  - A recorded window that closes before its recording stops. `replayd` logs "Stop stream
+  - A stream of a window that closes before the stream stops. `replayd` logs "Stop stream
     failed" and sends no stop (5 of 5), and a stop sent by the recorder is refused by then.
+    `video.swift` makes no such stream (above).
   - Two recorders run at once from one program path, below (17 captures started, none stopped).
 
   Recordings that ran to their stop, stills, recordings each from a new program path, and
@@ -786,11 +799,9 @@ JUCE says the mouse was dragged (ADR-0025).
   it cost 19 s, and a capture or a recording begun meanwhile failed or waited. A 2 s recording
   there cost 9.7 s before `replayd` was killed and 0.18 s after (macOS 26).
 - A plug-in's own window records like Live's main one, title bar included, while Live is in
-  front. With another app in front, Live hides the window: the recording goes on, its picture
-  frozen, and moves again within about 1 s of Live coming back. The video is as long as it was
-  asked to be, and nothing in the result says that it froze. Closing the window ends the
-  recording with `early` ("Failed to find any displays or windows to capture"), as for any
-  window (Live 13.0b32, macOS 26, Apple silicon).
+  front. With another app in front, Live hides the window: the recording goes on, black. The
+  video is as long as it was asked to be, and nothing in the result says that the window was
+  hidden (Live 13.0b32, macOS 26).
 - One recorder of each path: `replayd` tells its clients apart by their program's path. Of two
   to four recorders of one path started at once, one failed within 0.3 s with -3805 ("Failed
   during stream due to application connection being interrupted") and the others never got their

@@ -1,18 +1,11 @@
 #!/usr/bin/env node
 "use strict";
 
-// Checks video.js and its helper in Live (ADR-0016). With Live playing, so its window
-// changes, it records Live's main window and, with Live in front, the main display for a
-// length of time, three videos at once, a video around a command, three stopped as soon as they
-// record, two whose
-// stop is held for something that never comes, which must fail saying what, one around a command
-// given Ctrl-C, one that cli.js video stops on SIGTERM, one whose run's stderr closes, as an ssh
-// session's does, one of a window that closes (a panel of its own, pointer-target.swift),
-// one of such a window with the reason held up, and one whose run is killed, and saves frames of
-// each; and the captures cli.js makes given no file, which it deletes. Every other video must be
-// playable, as long as asked within a tolerance, and have a frame at each time checked, and the
-// frames of one that moved, each second and 0.25 s before its end, must each differ from the one
-// before; the frames are left to look at with --out. Leaves the transport stopped.
+// Checks video.js and its helper in Live (ADR-0016), with Live playing, so its window changes:
+// each case records Live's window, the display or a window of the check's own, and what it must
+// show is in the README's entry for this check. A video must be playable, as long as asked
+// within a tolerance, and have a frame at each time checked, and the frames of one that moved
+// must each differ from the one before (timesIn, frames). Leaves the transport stopped.
 //
 //   node harness/checks/video-record.js [--out <folder>]
 //
@@ -141,10 +134,12 @@ async function allStopped(fn) {
   }
 }
 
-// Records a window that closes 2 s in to `name` in `folder` with the video helper `helper`. The
-// result must say that the recording ended early.
-async function recordClosingWindow(folder, name, helper) {
+// Records a window that closes 2 s in to `name` in `folder`. With `stopped`, the helper is told to
+// stop as the window closes, before it can have seen it close. The result must say that the
+// recording ended early.
+async function recordClosingWindow(folder, name, { stopped = false } = {}) {
   // A window of the check's own, which it can close. The helper records any window by id.
+  const helper = await tools.helperBinary(HELPER);
   const file = path.join(folder, name);
   fs.rmSync(file, { force: true });
   const target = spawn(await tools.helperBinary(TARGET), ["200", "200", "300", "200"], { stdio: ["ignore", "pipe", "pipe"] });
@@ -162,9 +157,14 @@ async function recordClosingWindow(folder, name, helper) {
       const { spawn } = require("node:child_process");
       const helper = spawn(${JSON.stringify(helper)}, ["record", ${JSON.stringify(file)}, "window", "${shown.window}", "10"], { stdio: ["ignore", "pipe", "inherit"] });
       helper.stdout.pipe(process.stdout);
+      process.on("SIGUSR1", () => helper.kill("SIGINT"));
       helper.on("close", (code) => { process.exitCode = code; });`], "recording");
     await sleep(2000);
     target.kill("SIGTERM");
+    if (stopped) {
+      await new Promise((resolve) => target.on("exit", resolve));
+      child.kill("SIGUSR1");
+    }
     const { code, out } = await within(ended, 15000, "The recording went on 15 s after its window closed").catch((error) => {
       child.kill("SIGINT");
       throw error;
@@ -190,13 +190,6 @@ async function changedHelper(folder, name, from, to) {
   } finally {
     fs.rmSync(source);
   }
-}
-
-// The helper with the reason a stream ended by itself held up for `ms`, so that the file is
-// finished before the reason comes.
-function helperWithLateReason(folder, ms) {
-  const callback = "didStopWithError error: Error) {";
-  return changedHelper(folder, "video-late-reason", callback, `${callback}\n        usleep(${ms * 1000})`);
 }
 
 // Records Live's main window for 1 s with a copy of the helper, `name`, that ignores `signal`,
@@ -469,12 +462,33 @@ const CASES = [
     },
   },
   {
-    name: "a window that closes 2 s into its recording",
-    run: async (folder) => recordClosingWindow(folder, "closed.mov", await tools.helperBinary(HELPER)),
+    name: "a plug-in's own window that moves 2 s into its recording",
+    run: (folder, live) => allStopped(() => withPluginWindow(live, async (window, plugin) => {
+      const file = path.join(folder, "plugin-moved.mov");
+      fs.rmSync(file, { force: true });
+      const video = await recordVideo(file, { window: window.id, seconds: 20 });
+      const recording = Date.now();
+      await sleep(2000);
+      await plugin.moveTo({ x: window.x + 100, y: window.y + 100 });
+      const moved = (Date.now() - recording) / 1000;
+      const result = await within(video.done(), 5000, "The recording went on 5 s after its window moved").catch(async (error) => {
+        await video.stop().catch(() => {});
+        throw error;
+      });
+      if (result.early !== "The window moved") throw new Error(`The result doesn't say that the window moved: ${JSON.stringify(result)}`);
+      if (result.seconds < 2 - TOLERANCE_S || result.seconds > moved + TOLERANCE_S) {
+        throw new Error(`The video is ${result.seconds} s long, and the window had moved by ${moved.toFixed(2)} s`);
+      }
+      return `${result.seconds.toFixed(2)} s, moved by ${moved.toFixed(2)} s, early: ${result.early}; ${await frames(file, [1])}`;
+    })),
   },
   {
-    name: "a window that closes 2 s into its recording, the reason coming after the file is finished",
-    run: async (folder) => recordClosingWindow(folder, "closed-late-reason.mov", await helperWithLateReason(folder, 500)),
+    name: "a window that closes 2 s into its recording",
+    run: (folder) => allStopped(() => recordClosingWindow(folder, "closed.mov")),
+  },
+  {
+    name: "a window that closes 2 s into its recording, which is stopped as it closes",
+    run: (folder) => allStopped(() => recordClosingWindow(folder, "closed-stopped.mov", { stopped: true })),
   },
   {
     name: "a run killed 3 s into its recording",
