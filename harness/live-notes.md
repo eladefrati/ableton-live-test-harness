@@ -255,6 +255,23 @@ text.
   toggle without their labels. So Accessibility can't confirm the control under the pointer
   as the Info View does in the device view (ADR-0008). A plug-in's own components name
   themselves only if the plug-in gives them names (not tried).
+- A drag on a plug-in's editor through the harness takes about 2 s, and no single step takes
+  most of it. The median of 10 drags on a stock Audio Unit effect, with Live in front, was
+  1.90 s (1.86 to 1.95):
+
+  - 1.01 s in four `osascript` runs before any helper: waking the display (0.11 s), reading
+    the frontmost app (0.33 s), and twice whether Live is in front (0.27 and 0.29 s)
+  - 0.20 s in the helper's `plugin-editor`, which finds the editor
+  - 0.70 s in the helper's `drag-editor`: 0.24 s to start, read the editor again, and check
+    the window, 0.24 s for the hover and its two moves, 0.07 s from the press to the drag
+    event, 0.05 s from there to the release, and 0.10 s after the release
+
+  The parameter's new value read back over OSC 22 to 81 ms after the call returned. With Live
+  not in front, a drag took 3.43 s, 2.55 s of it in nine `osascript` runs. With 24 busy loops
+  running, the median of 5 drags was 2.96 s (2.82 to 4.90). One script, or the helper, for the
+  wake and the front checks would shorten a drag, and so would leaving out the first read of
+  the editor, which `drag-editor` repeats (Live 13.0b32, macOS 26, an Intel Mac with 12
+  logical cores, load average 6 to 8 without the loops).
 - Because a plug-in's window floats at layer 3, a check of the normal (layer 0) windows
   doesn't see it, and a click aimed at the device view under it would go to the plug-in.
   `device-ui.swift` refuses a click unless the window aimed at is topmost among the windows

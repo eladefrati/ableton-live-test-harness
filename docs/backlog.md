@@ -14,9 +14,6 @@ dropped.
   (`arm`, `playing_slot_index`) is untested. AbletonOSC answers nil for a property that doesn't apply, but that is
   proven only for `fold_state` on a MIDI track. Add a fixture set holding a group track, saved
   from Live as `harness/sets/empty.als` was, and a check that runs both on it.
-- **Where a drag on a plug-in's editor spends its time.** A drag through the harness on a
-  plug-in's editor took about 2 s (Live 13.0b30, macOS 26, Intel Mac), and which step takes it
-  isn't known. Time the steps, then record the cause in `harness/live-notes.md` or shorten it.
 - **A copy by `harness/remote.sh` that outlives its lock.** The lock is held by an `ssh` session of
   its own. If only that session ends while the run is still copying, another run can start, and the
   first one's copy can replace files under it. The first run's command doesn't start then, as it
