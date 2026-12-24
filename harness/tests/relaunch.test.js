@@ -85,6 +85,40 @@ test("waitUp with no answer from AbletonOSC reads Live's windows only if the upd
     /Live's updater ran as Live started.*Live's windows couldn't be read: no Screen Recording/);
 });
 
+// A read of Live's windows that goes on until it is stopped, as a stuck capture does.
+const stuckRead = (system) => (signal) => {
+  system.looks++;
+  return new Promise((resolve, reject) => signal?.addEventListener("abort", () => { system.stopped = true; reject(new Error("stopped")); }));
+};
+
+test("waitUp gives up at its time while a read of Live's windows is stuck, and stops the read", { timeout: 8000 }, async () => {
+  const system = startingMac([true]);
+  system.windowText = stuckRead(system);
+  const began = Date.now();
+  await assert.rejects(waitUp(silent, began, "/set.als", { system, timeout: 1500 }), /AbletonOSC didn't answer within 1.5 s/);
+  assert.ok(Date.now() - began < 5000);
+  assert.deepEqual([system.looks, system.stopped], [1, true]);
+});
+
+test("waitUp goes on asking Live while a slow read of its windows runs, and stops the read once Live is up", { timeout: 8000 }, async () => {
+  const system = startingMac([true]);
+  system.windowText = stuckRead(system);
+  const began = Date.now();
+  const live = { query: async () => { if (Date.now() - began < 1500) throw new Error("No reply"); }, dialog: async () => null, get: async () => __filename };
+  assert.ok(await waitUp(live, began, __filename, { system, timeout: 20000 }) < 5000);
+  assert.deepEqual([system.looks, system.stopped], [1, true]);
+});
+
+test("waitUp asks Live once more at the end of its time if the updater ran, and only then", async () => {
+  // Live answers from the second time it is asked, which comes after waitUp's time.
+  const live = () => {
+    let asked = 0;
+    return { query: async () => { if (asked++ === 0) throw new Error("No reply"); }, dialog: async () => null, get: async () => __filename };
+  };
+  await waitUp(live(), Date.now(), __filename, { system: startingMac([true]), timeout: 500 });
+  await assert.rejects(waitUp(live(), Date.now(), __filename, { system: startingMac([]), timeout: 500 }), /AbletonOSC didn't answer/);
+});
+
 test("answerFor discards changes and deletes temp recordings, and knows no other dialog", () => {
   // Messages as Live 12.4.25b1 showed them on quitting.
   assert.equal(answerFor('Save changes to "Untitled" before closing?'), 0);

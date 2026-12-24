@@ -41,7 +41,11 @@ Live does something unexpected.
   sent to that Live did nothing for 10 s, so `relaunch.js` killed it, and the next start was a
   normal one (Live 13.0b32, with a stand-in process of that name, not a real update).
   `relaunch.js` looks for the process before the start and while Live doesn't answer. If it
-  ran, `relaunch.js` reads Live's windows for that message.
+  ran, `relaunch.js` reads Live's windows for that message while it goes on asking Live
+  (`window-text.js`). A read that takes over 30 s is ended with all it started, and tried again.
+  With a `screencapture` that never returned, `relaunch.js` ended at its 90 s with that reason.
+- Ending `swiftc` part way, by SIGTERM or SIGKILL, left the compiler it had started running
+  (macOS 26.7.2). `window-text.js` ends its reader's whole process group.
 - After File > New Live Set (`clickMenu`) with unsaved changes, the LOM can't read or press
   Live's "Save changes?" dialog. It reports no message and no buttons. Call `saveSetAs` into
   a temp folder first. `openSetAndWait`'s path (opening a file) does get the message.

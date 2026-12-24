@@ -48,8 +48,8 @@ const { connect } = require("./live.js");
 const { osascript, liveApp, livePids, liveStartTime, sameFile, openInBackground, keepDisplayOn, SAVE_CHANGES, TEMP_FILES, tempFolder, emptyHarnessTemp } = require("./macos.js");
 const { preferencesFolder } = require("./settings.js");
 const { buildPluginSet, builtAt, checkPluginLoaded, writeSet } = require("./plugin.js");
-const { liveWindows, captureWindow } = require("./device-ui.js");
-const { run, helperBinary } = require("./tools.js");
+const { windowText } = require("./window-text.js");
+const { run } = require("./tools.js");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -271,70 +271,79 @@ async function start(app, file) {
 
 const updaterRuns = () => run("pgrep", ["-x", UPDATER]).then(() => true, () => false);
 
-// The text in Live's windows, read from a capture of each.
-async function windowText() {
-  const helper = await helperBinary(path.join(__dirname, "device-ui.swift"));
-  const folder = tempFolder("relaunch-text-");
-  try {
-    const text = [];
-    for (const { id } of await liveWindows()) {
-      const image = path.join(folder, `${id}.png`);
-      await captureWindow(image, { window: id });
-      text.push(...JSON.parse(await run(helper, ["text", image])).lines.map((line) => line.text));
+// Reads Live's windows over and over, in the background, until UPDATE_MESSAGE is among their
+// text (`found`) or stop() is called, which also stops a read under way. `problem` says why the
+// last read failed, "" if it didn't.
+function watchForUpdateMessage(readWindows) {
+  const stopping = new AbortController();
+  const watch = { found: false, problem: "", stop: () => stopping.abort() };
+  (async () => {
+    while (!watch.found && !stopping.signal.aborted) {
+      try {
+        watch.found = UPDATE_MESSAGE.test(await readWindows(stopping.signal));
+        watch.problem = "";
+      } catch (error) {
+        if (!stopping.signal.aborted) watch.problem = error.message; // a window may have closed meanwhile
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000).unref());
     }
-    return text.join(" ");
-  } finally {
-    fs.rmSync(folder, { recursive: true, force: true });
-  }
+  })();
+  return watch;
 }
 
 // Waits until the Live started at `began` answers, on `file` with no dialog open, and resolves
 // with how long that took. `updating` is whether Live's updater ran just before the start. If
 // it did, or runs while Live doesn't answer, Live's windows are read for its message that an
-// update is in progress. Without the updater they aren't, since a start takes seconds and
-// reading needs Screen Recording. `system` is what this uses of the machine, so a test can
-// stand in for it.
-async function waitUp(live, began, file, { updating = false, timeout = START_MS, system = { updaterRuns, windowText } } = {}) {
-  let unread = "";
-  for (const deadline = Date.now() + timeout; Date.now() < deadline; await sleep(1000)) {
+// update is in progress, while Live goes on being asked, and Live is asked once more at the
+// end. Without the updater they aren't read, since a start takes seconds and reading needs
+// Screen Recording. `system` is what this uses of the machine, so a test can stand in for it.
+async function waitUp(live, began, file, { updating = false, timeout = START_MS, system = {} } = {}) {
+  const { updaterRuns: runs = updaterRuns, windowText: readWindows = (signal) => windowText({ signal }) } = system;
+  // Whether Live answers AbletonOSC ("silent" if not), and is ready ("up") or still starting.
+  const look = async () => {
     try {
       await live.query("/live/test");
     } catch {
-      updating = updating || await system.updaterRuns();
-      if (!updating) continue;
-      let text = "";
-      try {
-        text = await system.windowText();
-        unread = "";
-      } catch (error) {
-        unread = `. Live's windows couldn't be read: ${error.message}`; // one may have closed meanwhile
-      }
-      if (UPDATE_MESSAGE.test(text)) {
-        throw new Error("Live was started while an automatic update of it was being put in place, and stopped at its message "
-          + "saying so. Live is left running with it open: run relaunch.js again in a few moments, once the update is done");
-      }
-      continue;
+      return "silent";
     }
     // While Live finishes starting, AbletonOSC can already answer and the LOM reports a
     // dialog with no message for a moment (seen in 2 of 3 starts, gone a second later).
     const dialog = await live.dialog().catch(() => ({ message: "" }));
     if (dialog && dialog.message) throw new Error(`Live started with a dialog open: ${dialog.message}`);
-    if (dialog) continue;
+    if (dialog) return "starting";
     // A reply can still go missing while Live finishes starting: /live/test answered, then
     // file_path didn't within 1 s (1 of 8 relaunches).
     let opened;
     try {
       opened = await live.get("song", "file_path");
     } catch {
-      continue;
+      return "starting";
     }
     if (!sameFile(opened, file)) throw new Error(`Live opened ${opened || "a new set"}, not ${file}`);
-    return Date.now() - began;
+    return "up";
+  };
+  let watch = null;
+  try {
+    for (const deadline = Date.now() + timeout; Date.now() < deadline; await sleep(1000)) {
+      const state = await look();
+      if (state === "up") return Date.now() - began;
+      if (state !== "silent") continue;
+      if (watch?.found) {
+        throw new Error("Live was started while an automatic update of it was being put in place, and stopped at its message "
+          + "saying so. Live is left running with it open: run relaunch.js again in a few moments, once the update is done");
+      }
+      updating = updating || await runs();
+      if (updating && !watch) watch = watchForUpdateMessage(readWindows);
+    }
+    if (watch && (await look()) === "up") return Date.now() - began;
+  } finally {
+    if (watch) watch.stop();
   }
   throw new Error(`AbletonOSC didn't answer within ${timeout / 1000} s of starting Live: AbletonOSC may not be `
     + "a Control Surface in this Live (ask the user to select it), or a window Live shows at startup may be "
     + "waiting (capture Live's window to see it)"
-    + (updating ? `. Live's updater ran as Live started, so that window may say that an update is in progress${unread}` : ""));
+    + (watch ? ". Live's updater ran as Live started, so that window may say that an update is in progress" : "")
+    + (watch?.problem ? `. Live's windows couldn't be read: ${watch.problem}` : ""));
 }
 
 // Live builds a new track from the user's default track (User Library, Defaults/Creating
