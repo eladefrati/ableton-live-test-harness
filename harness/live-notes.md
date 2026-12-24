@@ -250,6 +250,15 @@ text.
   screen, though open, while Live is in the background and while the display sleeps. It
   returns when Live comes to the front with the display on. A click posted while it was
   hidden went to Live's main window under it.
+- As Live leaves the front, Accessibility stops listing a plug-in's window a moment before
+  the window server does. `device-ui plugin-editor`, run back to back while another app was
+  brought forward, said "Accessibility shows 0 windows titled ..." once, between its last
+  answer and its first "isn't on screen", in 18 of 20 trials. As Live came to the front it
+  never said so, in 20 trials of about 65 reads each: the window went from not on screen
+  straight to found. `locate`, which brings Live forward first, found the window in 20 of
+  20. So that error means that Live lost the front, and waiting for the window again
+  wouldn't bring it back; `locate` doesn't (Live 13.0b32, macOS 26.7.2, Apple silicon, load
+  average 5 to 6).
 - A click on a JUCE plug-in's editor goes in at once, with Live's main window the key one.
   One click on a generic editor's toggle turned its parameter on, and a second turned it
   off. Clicks on three keys of a custom editor's segmented control each set its choice
