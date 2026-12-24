@@ -3,7 +3,8 @@
 
 // Checks video.js and its helper in Live (ADR-0016). With Live playing, so its window
 // changes, it records Live's main window and, with Live in front, the main display for a
-// length of time, a video around a command, three stopped as soon as they record, two whose
+// length of time, three videos at once, a video around a command, three stopped as soon as they
+// record, two whose
 // stop is held for something that never comes, which must fail saying what, one around a command
 // given Ctrl-C, one that cli.js video stops on SIGTERM, one whose run's stderr closes, as an ssh
 // session's does, one of a window that closes (a panel of its own, pointer-target.swift),
@@ -107,6 +108,32 @@ function node(args, line, { detached = false } = {}) {
     if (!line) resolve({ child, ended, exited });
     ended.then(({ code, signal }) => reject(new Error(`It ended before it said "${line}" (${signal ?? `status ${code}`}): ${err.trim()}`)));
   });
+}
+
+// Runs `fn`, which captures, and adds to what it resolves with, or to its error, how many
+// captures macOS was told had started meanwhile and how many of those had stopped. One it isn't
+// told of stays on a list of its own, and makes every later capture slower until the Mac
+// restarts (live-notes.md), so fewer stops than starts is a failure.
+async function allStopped(fn) {
+  const log = spawn("/usr/bin/log", ["stream", "--level", "info", "--style", "compact", "--predicate",
+    'process == "replayd" AND eventMessage CONTAINS "updateScreenCaptureDidStart"'], { stdio: ["ignore", "pipe", "ignore"] });
+  let said = "";
+  log.stdout.on("data", (data) => { said += data; });
+  const count = (started) => said.split(`hasStarted=${started}`).length - 1;
+  try {
+    // It says nothing until it has a line to show. Were it late, it would count no start, or fewer
+    // starts than stops, which fail below.
+    await sleep(2000);
+    const [result, error] = await fn().then((value) => [value, null], (e) => [null, e]);
+    // The last stop comes just after its recorder has ended.
+    await retry(async () => { if (count(1) !== count(0)) throw new Error("not yet"); }, 5000).catch(() => {});
+    const counted = `${count(1)} captures started, ${count(0)} stopped`;
+    if (error) throw new Error(`${error.message}; ${counted}`);
+    if (count(1) === 0 || count(0) !== count(1)) throw new Error(`${counted}; ${result}`);
+    return `${counted}; ${result}`;
+  } finally {
+    log.kill();
+  }
 }
 
 // Records a window that closes 2 s in to `name` in `folder` with the video helper `helper`. The
@@ -333,6 +360,29 @@ const CASES = [
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGINT");
       }
     },
+  },
+  {
+    name: "three recordings at once, for 3 s each, the last started while the others record",
+    run: (folder) => allStopped(async () => {
+      const start = (n) => {
+        const file = path.join(folder, `three-at-once-${n}.mov`);
+        fs.rmSync(file, { force: true });
+        return recordVideo(file, { seconds: 3 });
+      };
+      const started = await Promise.allSettled([start(1), start(2), sleep(1500).then(() => start(3))]);
+      // Every one ends before the next case, also when one of them failed.
+      const ended = await Promise.allSettled(started.map(({ value, reason }) => (value ? value.done() : Promise.reject(reason))));
+      const failed = ended.find(({ status }) => status === "rejected");
+      if (failed) throw failed.reason;
+      const said = [];
+      for (const { value: result } of ended) {
+        const name = path.basename(result.file);
+        if (result.early) throw new Error(`${name} ended early: ${result.early}`);
+        if (!near(result.seconds, 3)) throw new Error(`${name} is ${result.seconds} s long`);
+        said.push(`${result.seconds.toFixed(2)} s; ${await frames(result.file, timesIn(result.seconds))}`);
+      }
+      return said.join("; ");
+    }),
   },
   {
     name: "cli.js video, capture and video-frame with no file, for 2 s",

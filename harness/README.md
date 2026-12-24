@@ -320,6 +320,8 @@ projects whose checks it runs beside it.
   a 2x display and 0.2 for that display on an Intel Mac. On an Apple-silicon Mac it is 0.46
   and 0.75. So a recording of the default 10 minutes can reach about 280 MB for a window and
   450 MB for the screen. More movement costs more.
+  Several recordings can run at once. Each after the first runs from a copy of the helper,
+  kept beside it for the next ones.
   It builds the helper first, then wakes the display, and keeps it on while it records. A
   display that sleeps leaves the video on its last picture. The recording stops at the first
   of these:
@@ -610,6 +612,8 @@ projects whose checks it runs beside it.
   plays Live, so that its window changes, and makes these videos:
 
   - Live's main window, and the main display with Live in front, for 4 s each.
+  - Three videos of Live's main window at once, for 3 s each, the last started while the
+    others record. None may end early, and macOS must be told that each has stopped.
   - A video around a command that runs 3 s and exits 3. The status must come back.
   - Videos of the window and of the display stopped as soon as they record, and one around a
     command that ends at once. Each must stop then, with its file finished.

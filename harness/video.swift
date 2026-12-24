@@ -253,6 +253,56 @@ func stopWhenRunOutputCloses(_ stop: @escaping () -> Void) {
     }
 }
 
+// The variable that tells a recorder started again by takeOwnPath that its path is already its own.
+let HAS_OWN_PATH = "VIDEO_RECORDER_HAS_OWN_PATH"
+
+// The most copies takeOwnPath makes.
+let MOST_COPIES = 20
+
+// Makes this the only recorder run from its path. macOS's recording service tells recorders
+// apart by their program's path. Of two at once from one path, each drops the other's
+// connection, for good while they start, and the first to finish ends the other's recording
+// (live-notes.md). So a recorder locks its program, and one that finds it locked goes on, the
+// same process, as the first copy of it that is free, made if there is none. The copies are kept
+// for the next recordings, since macOS checks each new program the first time it runs. They are
+// named as partial builds are (helperBinary in tools.js), and are pruned with the builds.
+func takeOwnPath() {
+    if getenv(HAS_OWN_PATH) != nil { return }
+    var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    guard proc_pidpath(getpid(), &buffer, UInt32(buffer.count)) > 0 else { fail("The recorder can't find its own program") }
+    let program = String(cString: buffer)
+    // Left open here and across execv, since the lock goes with it.
+    func locks(_ path: String) -> Bool {
+        let file = open(path, O_RDONLY)
+        if file >= 0, flock(file, LOCK_EX | LOCK_NB) == 0 { return true }
+        close(file)
+        return false
+    }
+    if locks(program) { return }
+    for n in 1...MOST_COPIES {
+        let copy = "\(program).\(n).0"
+        if !FileManager.default.fileExists(atPath: copy) {
+            // Under a name of its own first, so that no other recorder runs half a copy.
+            let partial = "\(program).\(getpid()).\(n)"
+            do {
+                try FileManager.default.copyItem(atPath: program, toPath: partial)
+            } catch {
+                fail("Another recording is under way, and the recorder couldn't be copied for this one: \(error.localizedDescription)")
+            }
+            // One made meanwhile by another recorder stays.
+            let linked = link(partial, copy) == 0 || errno == EEXIST
+            let reason = String(cString: strerror(errno))
+            unlink(partial)
+            if !linked { fail("Another recording is under way, and the recorder couldn't be copied for this one: \(reason)") }
+        }
+        if !locks(copy) { continue }
+        setenv(HAS_OWN_PATH, "1", 1)
+        execv(copy, CommandLine.arguments.map { strdup($0) } + [nil])
+        fail("Another recording is under way, and the recorder's copy for this one couldn't run: \(String(cString: strerror(errno)))")
+    }
+    fail("\(MOST_COPIES + 1) other recordings are under way, or the recorder's copies can't be opened")
+}
+
 func record(_ file: URL, target: [String], seconds: Double, then finished: URL?) async {
     // Process 1 from the start: the run ended before this got going, and nothing would stop
     // the recording before its length.
@@ -328,6 +378,8 @@ func frame(_ video: URL, at seconds: Double, to png: URL) async {
 
 let USAGE = "usage: video record <out.mov> window <id> | screen <seconds> [then <finished.mov>]\n       video frame <in.mov> <seconds> <out.png>"
 let arguments = CommandLine.arguments
+// Before anything else, since it may start the program again as a copy.
+if arguments.count > 1, arguments[1] == "record" { takeOwnPath() }
 // ScreenCaptureKit needs a connection to the window server, which this makes.
 _ = NSApplication.shared
 // The run may be gone, with its end of the pipes, so a write to them must not end this before

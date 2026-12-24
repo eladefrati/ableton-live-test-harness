@@ -98,4 +98,6 @@ and it marks every run log as made with uncommitted changes.
   in the captures folder stays under its hidden name there until the prune deletes it.
 - A plug-in's own window shows only while Live is in front (ADR-0008), so recording it needs
   Live in front throughout.
+- macOS's recording service lets one recorder of each program path record at a time, so a
+  recorder that finds another running from its path goes on from a copy of the helper.
 - Developer tools are needed on the Mac that records, as for the click helper.

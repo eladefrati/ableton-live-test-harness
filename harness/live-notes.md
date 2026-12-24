@@ -769,15 +769,31 @@ JUCE says the mouse was dragged (ADR-0025).
   recording ended early. So `video.swift` takes a file finished before any stop as ended early,
   and waits up to 2 s for the reason, or else says "The stream ended before it was stopped"
   (macOS 26, Intel Mac).
-- macOS isn't told that a recording has stopped when its window closed first. Its recording
-  service, `replayd`, tells `systemstatusd` when each capture starts and stops, a still's too.
-  For a window that closed, it logged "Stop stream failed" and sent no stop (2 of 2 recordings),
-  and a stop sent by the recorder is refused by then. Every other capture of the same run of
-  `harness/checks/video-record.js` got its stop, also where the recorder had failed and exited.
-  Before that run each such update took about 0.2 s. After some 150 to 190 recordings whose window
-  closed, one 2 s recording of the display cost `systemstatusd` 19 s of CPU, and a capture or a
-  recording begun meanwhile could fail or wait. That those recordings are the cause isn't proven
-  (macOS 26, Apple silicon).
+- Each capture that macOS isn't told has stopped makes every later one slower. Its recording
+  service, `replayd`, tells `systemstatusd` when a capture starts and when it stops, a still's
+  too. `systemstatusd` keeps a list, and works through it at each. It can't be ended, by root
+  either. `kill -9` of `replayd`, which runs as the user, clears the list and cuts off any
+  recording under way. macOS starts it again within 2 s. A plain `kill` does nothing. Two cases
+  leave an entry:
+  - A recorded window that closes before its recording stops. `replayd` logs "Stop stream
+    failed" and sends no stop (5 of 5), and a stop sent by the recorder is refused by then.
+  - Two recorders run at once from one program path, below (17 captures started, none stopped).
+
+  Recordings that ran to their stop, stills, recordings each from a new program path, and
+  recorders killed with SIGKILL left none, 20 of each. On an Intel Mac just restarted, one 1 s
+  recording cost `systemstatusd` 16 ms of CPU, and 28 ms before the first entry was left. With 5
+  entries it cost 51 ms, and with 22 it cost 255 ms. On an Apple silicon Mac with more than 150
+  it cost 19 s, and a capture or a recording begun meanwhile failed or waited. A 2 s recording
+  there cost 9.7 s before `replayd` was killed and 0.18 s after (macOS 26).
+- One recorder of each path: `replayd` tells its clients apart by their program's path. Of two
+  to four recorders of one path started at once, one failed within 0.3 s with -3805 ("Failed
+  during stream due to application connection being interrupted") and the others never got their
+  list of windows: each reconnected without end, as the service dropped the others at each
+  connection. One started 1 s after another recorded, until the first finished and ended it too,
+  with -3821 ("Stream was stopped by the system"). A hard link to the program collided as the
+  program itself did, and a copy didn't. So `video.swift` locks its program (`flock`), and a
+  recorder that finds it locked goes on as the first copy that is free. Recorders stopped at
+  once finish their files one after another, about 0.5 s apart (macOS 26, Apple silicon).
 - A recording's file starts before its stream says that it captures: ScreenCaptureKit called
   `recordingOutputDidStartRecording` 10 to 34 ms before it called back `startCapture`, for a
   window and for the display. `stopCapture` in between fails with -3808 ("Failed to stop a

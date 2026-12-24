@@ -657,6 +657,34 @@ test("a recorder whose run is killed before it records ends, though macOS's list
   assert.ok(await until(() => !running(recorder)), "the recorder ended within 5 s of its run");
 });
 
+test("recorders that run at once each run from a program of their own, and a later one uses a copy that is free",
+  { skip: (!hasDeveloperTools && "no developer tools") || (before15 && "the helper needs macOS 15"), timeout: 300000 }, async (t) => {
+  const { execFile } = require("node:child_process");
+  const binary = await helperWithoutList();
+  const start = () => {
+    const recorder = spawn(binary, ["record", "/nowhere/a.mov", "screen", "1"], { stdio: "ignore" });
+    t.after(() => recorder.kill("SIGKILL"));
+    return recorder;
+  };
+  // The program each process runs from, as macOS's recording service looks it up.
+  const programs = async (recorders) => {
+    const names = await Promise.all(recorders.map(({ pid }) => new Promise((resolve) => execFile("lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"],
+      (error, stdout) => resolve(stdout.split("\n").find((line) => line.includes("video-without-list")))))));
+    return names.map((name) => name && path.basename(name));
+  };
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 3000));
+  const three = [start(), start(), start()];
+  await settled();
+  const first = await programs(three);
+  assert.ok(first.every(Boolean), "each is running");
+  assert.equal(new Set(first).size, 3, first.join(", "));
+  three[0].kill("SIGKILL");
+  await new Promise((resolve) => three[0].on("exit", resolve));
+  const later = start();
+  await settled();
+  assert.deepEqual(await programs([later]), [first[0]]);
+});
+
 test("a list of windows that macOS says the user declined is blamed on the permission only when the terminal app lacks it",
   { skip: (!hasDeveloperTools && "no developer tools") || (before15 && "the helper needs macOS 15"), timeout: 300000 }, async (t) => {
   const { execFile } = require("node:child_process");
