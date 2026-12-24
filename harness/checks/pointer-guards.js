@@ -102,6 +102,10 @@
 //     Stop, not sooner, and only then does the overlay say that the run was ended.
 //   - Stop pressed again 5 s into that wait, on the button that then reads Stopping, changes
 //     nothing. The run is still killed 10 s after the first press.
+//   - A real mouse click on the button that reads Stopping (press-stop --click) changes nothing
+//     either: 5 s into that wait, the run is still killed 10 s after the first press, and 5 s
+//     after a Stop that removed the token, over a run that goes on, the pill still goes 10 s
+//     after that Stop.
 //   - Stop pressed as the run ends says that the run has ended.
 //   - Stop pressed on the pill during a gesture. The pill reads Stopping, and the overlay says
 //     Stopped once the run has ended. The gestures:
@@ -367,7 +371,8 @@ const PAUSE_STOP_MS = PAUSE_MS / 4;
 // the target's windows received, by the fields named, and the pointer's moves where a case
 // names them, what the overlay must show while a run that Stop stopped goes on (the pill
 // alone, or the pill and the border, the pill's button reading Stopping), how long after
-// Stop it is pressed again, on the button that then reads Stopping, all that the
+// Stop it is pressed again, on the button that then reads Stopping, and whether with a real
+// mouse click, all that the
 // overlay says as it ends,
 // whether it may say so only once the run has ended, how long after Stop it must go and
 // leave a run that goes on, at the least and at the most, how long after Stop the run must be
@@ -934,6 +939,21 @@ const CASES = [
     says: SAID_STILL_RUNNING,
     leavesMs: [LEAVE_AFTER_MS, LEAVE_AFTER_MS + LEAVE_SLACK_MS],
   },
+  // A click that counted would start the 10 s again.
+  {
+    name: "a real mouse click on the pill's button, which reads Stopping, 5 s after Stop removed the token, over a run that goes on: "
+      + "the pill still goes 10 s after Stop, not later, and the run is left running",
+    overlay: true,
+    target: RECT,
+    stopped: true,
+    loss: stopPressed,
+    againAfterMs: 5000,
+    again: "click",
+    events: () => [],
+    stopping: "pill",
+    says: SAID_STILL_RUNNING,
+    leavesMs: [LEAVE_AFTER_MS, LEAVE_AFTER_MS + LEAVE_SLACK_MS],
+  },
   // Stop on the pill while the helper is in a gesture. The press takes longer to remove the
   // token than the helper holds a button, so the target freezes the helper at the event the
   // case names, and it goes on once the token is gone.
@@ -1062,6 +1082,23 @@ const CASES = [
     stopped: true,
     loss: stopPressed,
     againAfterMs: 5000,
+    events: () => [],
+    says: SAID_ENDED_RUN,
+    afterRun: true,
+    killedMs: [KILL_AFTER_MS, KILL_AFTER_MS + KILL_SLACK_MS],
+    run: "SIGKILL",
+  },
+  {
+    name: "a real mouse click on the pill's button, which reads Stopping, 5 s into its last resort over a run that ignores the signal: "
+      + "the run is still killed 10 s after the first press, not later, and the overlay says that the run was ended",
+    overlay: true,
+    immutable: true,
+    deaf: true,
+    target: RECT,
+    stopped: true,
+    loss: stopPressed,
+    againAfterMs: 5000,
+    again: "click",
     events: () => [],
     says: SAID_ENDED_RUN,
     afterRun: true,
@@ -1736,7 +1773,8 @@ async function failures(test, binaries) {
     // Stop pressed a second time: when the press returned, or why it couldn't be made.
     let [againAt, unpressedAgain] = [null, ""];
     const again = test.againAfterMs
-      && sleep(test.againAfterMs).then(() => (test.by === "key" ? pressStopKey(binaries) : tools.run(binaries.press, [overlay.pid])))
+      && sleep(test.againAfterMs).then(() => (test.again === "click" ? tools.run(binaries.press, [overlay.pid, "--click"])
+        : test.by === "key" ? pressStopKey(binaries) : tools.run(binaries.press, [overlay.pid])))
         .then(() => { againAt = Date.now(); }, (error) => { unpressedAgain = error.message; });
     // The helper the target froze. The run is stopped then, and the helper goes on once the
     // token is gone, or STOP_WAIT_MS later, so whatever fails, it isn't left frozen.

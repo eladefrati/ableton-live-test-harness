@@ -459,6 +459,10 @@ JUCE says the mouse was dragged (ADR-0025).
   suspend the helper (`SIGSTOP`) at one of its events to land Stop inside a gesture. The
   check lets the helper go on (`SIGCONT`) once the token is gone. A sleep runs on while its
   process is suspended, and isn't cut short when the process is let go on.
+- A real click posted on the pill's button once it reads Stopping changed nothing. 5 s into
+  Stop's last resort, the run was still killed 10 s after the first press. 5 s after a Stop
+  that removed the token, the pill of a run that went on still went 10 s after that Stop
+  (macOS 26.7.3, Intel). `harness/checks/press-stop.swift --click` posts that click.
 - Stop goes by whether the token went, removed by it or gone already, not by whether the run
   can read it. A token still there (its folder unwritable, or the token user-immutable,
   `chflags uchg`) takes Stop's last resort. The last resort sends the run `SIGUSR2`, keeps
