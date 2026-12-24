@@ -34,7 +34,9 @@
 // "stopping", once the pill is listed.
 // If its windows can't show (no desktop session, no screen, or not listed within
 // SHOWN_SECONDS), it says why on stderr and exits 1, so the run can warn that it clicks with
-// no border.
+// no border. Not once a Stop has signalled the run because it couldn't remove the token: that
+// run can still click, so the overlay stays, its windows listed or not, until the run has
+// ended or it has killed it.
 //
 // device-ui.swift's click guard skips the glow's windows, titled OVERLAY_TITLE, that this
 // program owns. It doesn't skip the pill, which takes clicks.
@@ -459,6 +461,10 @@ Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { timer in
         print("shown")
         fflush(stdout)
     } else if Date().timeIntervalSince(started) > SHOWN_SECONDS {
+        // Stop's last resort has signalled the run, which can click until it has ended. This
+        // program is all that then ends it (Stopper.watch), so it stays, and says "shown" if
+        // its windows come after all.
+        if MainActor.assumeIsolated({ stopper.pressed != nil && !stopper.removed }) { return }
         fail("its windows weren't on screen after \(Int(SHOWN_SECONDS)) s")
     }
 }

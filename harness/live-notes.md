@@ -505,6 +505,15 @@ JUCE says the mouse was dragged (ADR-0025).
   status 1 two seconds after it began to look, with no notification. Its run warns that it
   clicks without the overlay. Which windows to wait for can't be taken from
   `NSWindow.isVisible`, which read visible for windows the window server didn't list.
+- An overlay that ended that way after an early Stop in its last resort left a run that
+  ignores the signal running, and able to click, with nothing to kill it: with a token that
+  couldn't be removed and a border that never came on screen, the overlay ended with status
+  1 two seconds after it began to look, and the run went on. So once Stop has signalled the
+  run, the overlay no longer gives up on its windows. It stays, says `shown` if they come
+  after all, kills the run 10 s after Stop and says that the run was ended (seen with a copy
+  of the overlay built to show its pill alone, which `harness/checks/pointer-guards.js`
+  makes; macOS 26.7.3, Intel). After a Stop that removed the token, an overlay whose pill
+  isn't listed still ends with status 1 after its two seconds.
 - `harness/computer-use-overlay.swift` refuses a process id of 0 or below. Stop's last
   resort signals that id. For `kill`, 0 means the caller's own process group, and -1 means
   every process the user may signal.

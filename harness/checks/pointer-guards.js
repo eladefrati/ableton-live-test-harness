@@ -135,6 +135,11 @@
 //     an app in front that prints the keys it gets (checks/key-target.swift). It must be taken
 //     as an early Stop, and none of the presses may reach that app once the overlay has said
 //     it is stopping.
+//   - The key is pressed as early over a run that ignores Stop's signal, with a token that
+//     can't be removed and a border that never comes on screen (a copy of the overlay built to
+//     show its pill alone). The overlay must not give up on its windows and end, as it does
+//     when no Stop was pressed. It must stay, kill the run 10 s after Stop, not sooner, and
+//     say that the run was ended.
 //   - The key is pressed with that app in front. The pill must show the key, and the key must
 //     stop the run. The app must not get the key while the overlay is up. It must get the key
 //     once the overlay has said its last words, while the overlay still waits for its
@@ -1560,6 +1565,77 @@ async function earlyKeyFailures(binaries) {
   }
 }
 
+// The overlay with a border that never comes on screen, which nothing outside it can stage:
+// its source with the line that shows its windows changed to show the pill alone, built as
+// the overlay is.
+async function overlayWithoutBorder() {
+  const source = fs.readFileSync(path.join(HARNESS, "computer-use-overlay.swift"), "utf8");
+  const shows = "windows.forEach { $0.orderFrontRegardless() }";
+  if (source.split(shows).length !== 2) throw new Error(`computer-use-overlay.swift doesn't show its windows with "${shows}", once: the check can't keep its border off screen`);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pointer-guards-"));
+  process.on("exit", () => fs.rmSync(folder, { recursive: true, force: true }));
+  const copy = path.join(folder, "computer-use-overlay.swift");
+  fs.writeFileSync(copy, source.replace(shows, "windows.filter { $0.title == PILL_TITLE }.forEach { $0.orderFrontRegardless() }"));
+  return tools.helperBinary(copy);
+}
+
+// An early Stop in its last resort over a run that ignores the signal, by an overlay whose
+// border never comes on screen (`binaries.borderless`). Such an overlay ends 2 s after it
+// began to look for its windows, when no Stop was pressed. Once Stop has signalled the run,
+// which can still click, it must stay instead: the run must be killed 10 s after Stop, not
+// sooner, and only then may the overlay end, saying that the run was ended. The key is
+// pressed from the overlay's start until it says "stopping", so the 10 s are counted from
+// the first press at the soonest and from that word at the latest.
+async function borderlessLastResortFailures(binaries) {
+  fs.mkdirSync(FOLDER, { recursive: true });
+  fs.writeFileSync(TOKEN, "");
+  execFileSync("chflags", ["uchg", TOKEN]);
+  // press-key presses for as long as this file is there.
+  const pressing = path.join(FOLDER, "pressing");
+  fs.writeFileSync(pressing, "");
+  const run = startRun(binaries.helper, true);
+  let child = null;
+  let ended;
+  try {
+    child = spawn(binaries.borderless, [String(run.pid), TOKEN, path.basename(__filename)], { stdio: ["ignore", "pipe", "pipe"] });
+    ended = new Promise((resolve) => child.on("exit", (code, signal) => resolve(signal ?? code)));
+    let complained = "";
+    child.stderr.on("data", (data) => { complained += data; });
+    const line = linesOf(child);
+    const pressedFrom = Date.now();
+    const unpressed = pressStopKey(binaries, "--until-gone", pressing).then(() => "", (error) => error.message);
+    const first = await within(END_WAIT_MS, line());
+    const stoppingAt = Date.now();
+    fs.rmSync(pressing, { force: true });
+    const why = await unpressed;
+    const rest = [];
+    for (let next = await within(OVERLAY_WAIT_MS, line()); next !== null; next = await within(END_WAIT_MS, line())) rest.push(next);
+    const status = await within(END_WAIT_MS, ended);
+    const runEndedAt = run.endedAt();
+    const ran = await run.end();
+    const said = rest.join("\n");
+    return [
+      why && `the stop key couldn't be pressed: ${why}`,
+      first !== "stopping" && `the overlay said ${JSON.stringify(first)} first, not "stopping"`,
+      status !== 0 && `the overlay ended with ${status === null ? "nothing: it was still up" : status}, not 0${complained && `, saying "${complained.trim()}"`}`,
+      !SAID_ENDED_RUN.test(said) && `the overlay said ${JSON.stringify(said)}, not ${SAID_ENDED_RUN}`,
+      runEndedAt === null && "the run was never killed",
+      runEndedAt !== null && !(runEndedAt - pressedFrom >= KILL_AFTER_MS && runEndedAt - stoppingAt <= KILL_AFTER_MS + KILL_SLACK_MS)
+        && `the run ended ${runEndedAt - pressedFrom} ms after the key was first pressed and ${runEndedAt - stoppingAt} ms after the overlay said "stopping", `
+          + `not ${KILL_AFTER_MS} after the first at the soonest and ${KILL_AFTER_MS + KILL_SLACK_MS} after the second at the latest`,
+      ran !== "SIGKILL" && `the run ended with ${ran}, not SIGKILL`,
+    ].filter(Boolean);
+  } finally {
+    fs.rmSync(pressing, { force: true });
+    if (child) {
+      child.kill();
+      await ended;
+    }
+    await run.end();
+    unlockToken();
+  }
+}
+
 // The stop key pressed with another app in front, as Live is in a run (key-target.swift):
 // the pill shows the key, the key stops the run and that app doesn't get it while the overlay
 // is up. Once the overlay has gone, the key is that app's again. With `killed` the overlay
@@ -1913,6 +1989,7 @@ async function main() {
     binaries[name] = await tools.helperBinary(path.join(HARNESS, `${source}.swift`));
   }
   binaries.loginwindow = loginwindowStandIn(binaries.target);
+  binaries.borderless = await overlayWithoutBorder();
   // The key the overlay claims, from the one place that holds it.
   binaries.stopKey = JSON.parse(await tools.run(binaries.overlay, ["--stop-key"]));
   // The helper refuses while the display sleeps, since the session reports the screen locked.
@@ -1949,6 +2026,9 @@ async function main() {
     for (const test of UNREAPED) await check(test.name, () => unreapedFailures(test, binaries));
     await check("the stop key pressed before the overlay says that its windows are on screen is taken as an early Stop: it says stopping, "
       + "then shown once the pill is listed, with the border left out and the pill reading Stopping", () => earlyKeyFailures(binaries), withKey);
+    await check("the stop key pressed as early over a run that ignores Stop's signal, with a token that can't be removed and a border that never comes "
+      + "on screen: the overlay stays, the run is killed 10 s after Stop, not sooner, and the overlay says that the run was ended",
+    () => borderlessLastResortFailures(binaries), withKey);
     await check("the stop key with another app in front: the pill shows the key, the key stops the run, the app doesn't get it while the "
       + "overlay is up, and gets it once the overlay has gone", () => keyTargetFailures(binaries), withKey);
     await check("the stop key with another app in front once the overlay has been killed (SIGKILL): the app gets it", () => keyTargetFailures(binaries, { killed: true }), withKey);
