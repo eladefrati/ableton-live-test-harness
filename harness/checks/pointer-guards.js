@@ -156,7 +156,7 @@
 //   - After every case that presses the key, and once more at the end, no modifier key may be
 //     left held.
 //   - Modifier keys held as the check starts, as a run killed while it held them leaves them
-//     for every app, are let go of before the first case, and named.
+//     for every app, are named and then let go of, before the first case.
 //
 // In every case the window may receive nothing but a button-up once the run is stopped. Where
 // Stop on the pill removed the token, that is from the moment the token went, which is its
@@ -1475,12 +1475,16 @@ async function leftHeld(binaries) {
   return [`modifier keys were left held: ${held.join(", ")}`];
 }
 
-// Lets go of the modifier keys held as the check starts and resolves with their names. A
-// run killed while it held modifiers leaves them held for every app (live-notes.md), and
-// every click here would carry them.
+// Lets go of the modifier keys held as the check starts, having named them first, and
+// resolves with their names. A run killed while it held modifiers leaves them held for
+// every app (live-notes.md), and every click here would carry them. The release is posted
+// for every app too, so the line that names the keys comes before it.
 async function letGoAtStart(binaries) {
   const held = await heldModifiers();
-  if (held.length) await tools.run(binaries.key, [F13, ...held, "--release"]);
+  if (held.length) {
+    console.log(`letting go of the modifier keys held as the check starts: ${held.join(", ")}`);
+    await tools.run(binaries.key, [F13, ...held, "--release"]);
+  }
   return held;
 }
 

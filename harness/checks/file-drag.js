@@ -40,7 +40,7 @@
 //     and exits 4, saying the drag had happened. Again with SIGTERM, by which it then dies.
 //
 // Modifier keys held as the check starts, as a run killed while it held them leaves them for
-// every app, are let go of before the first case (checks/press-key.swift), and named.
+// every app, are named and then let go of, before the first case (checks/press-key.swift).
 //
 // It takes the pointer, so it refuses, posting nothing, anywhere but on the click host
 // ("clickHost" in harness/local.json). It brings its windows' app to the front. Exits 1 on
@@ -348,6 +348,8 @@ async function main() {
     // every case here would find them held.
     const heldAtStart = await heldModifiers();
     if (heldAtStart.length) {
+      // The release is posted for every app, so the keys are named before it.
+      console.log(`letting go of the modifier keys held as the check starts: ${heldAtStart.join(", ")}`);
       await tools.run(binaries.key, [F13, ...heldAtStart, "--release"]);
       const still = await heldModifiers();
       report(`the modifier keys held as the check started (${heldAtStart.join(", ")}) are let go of before its first case`,
