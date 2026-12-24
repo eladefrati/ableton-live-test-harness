@@ -826,7 +826,12 @@ JUCE says the mouse was dragged (ADR-0025).
   `remote.sh` names what it copied, and a later run finds that name already on this Mac.
 - macOS checks a new program the first time it runs. A new shell script took 0.60 to 0.67 s
   from its start to its first line, and a link to one that had already run took 0.01 to
-  0.02 s. The unit tests run their stand-ins through Node or make each one once per file.
+  0.02 s. On another Mac (Apple silicon, macOS 26.7.2, a load average of 12) it took 0.13 to
+  0.22 s, a copy of a script that had run took as long, and a second start or a link took
+  3 ms. The checks queue: 20 new scripts started at once took up to 3.4 s.
+  The unit tests run their stand-ins through Node or make each one once per file. They passed
+  while a stream of new scripts took a median of 2.3 s to start, with the compiled helpers
+  cached and with none built.
   `device-ui.test.js` runs its stand-in once before any test times it.
 
 ## Tracks and devices
