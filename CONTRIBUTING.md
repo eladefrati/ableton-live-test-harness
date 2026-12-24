@@ -39,8 +39,8 @@ Before a commit, run the checks for the files it changes:
   `editor-guards.js` right-clicks an editor that opens none. Only this check opens a context
   menu in Live, on a plug-in it builds and installs for the run, picks a row and holds the menu
   open (ADR-0024).
-- If it changes `harness/video.swift`, `harness/video.js`, `harness/captures.js`,
-  `harness/checks/video-record.js`, `harness/checks/pointer-target.swift`,
+- If it changes `harness/video.swift`, `harness/video.js`, `harness/ready.js`,
+  `harness/captures.js`, `harness/checks/video-record.js`, `harness/checks/pointer-target.swift`,
   `harness/device-ui.js`, or `harness/macos.js`, also run `node harness/checks/video-record.js`
   with Live open. `harness/device-ui.js` and `harness/macos.js` find the window a recording
   takes and wake the display for it. The unit tests run `video.js` on a stand-in for its helper,

@@ -22,6 +22,7 @@ const { liveMainWindow, openPluginWindow } = require("../device-ui.js");
 const { float } = require("../osc.js");
 const { recordVideo, runVideoCommand, videoFrame } = require("../video.js");
 const { CAPTURES } = require("../captures.js");
+const { whenSaid } = require("../ready.js");
 const tools = require("../tools.js");
 
 const CLI = path.join(__dirname, "..", "cli.js");
@@ -90,23 +91,18 @@ async function frames(file, times, { still = false } = {}) {
 // output once its output has closed, and `exited`, which resolves with its exit and the output
 // so far as it exits. A video helper it started holds its stderr, so `ended` waits for that
 // helper too. `detached` gives it a process group of its own, as a terminal's job has.
-function node(args, line, { detached = false } = {}) {
+async function node(args, line, { detached = false } = {}) {
   const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"], detached });
   let [out, err] = ["", ""];
+  child.stdout.on("data", (data) => { out += data; });
+  child.stderr.on("data", (data) => { err += data; });
   const ended = new Promise((resolve) => child.on("close", (code, signal) => resolve({ code, signal, out, err })));
   const exited = new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal, out, err })));
-  return new Promise((resolve, reject) => {
-    child.stdout.on("data", (data) => {
-      out += data;
-      if (line && out.includes(line)) resolve({ child, ended, exited });
-    });
-    child.stderr.on("data", (data) => {
-      err += data;
-      if (line && err.includes(line)) resolve({ child, ended, exited });
-    });
-    if (!line) resolve({ child, ended, exited });
-    ended.then(({ code, signal }) => reject(new Error(`It ended before it said "${line}" (${signal ?? `status ${code}`}): ${err.trim()}`)));
-  });
+  if (line) {
+    await whenSaid(child, new RegExp(line), { streams: [child.stdout, child.stderr] })
+      .catch((error) => { throw new Error(`It ended before it said "${line}": ${error.message}`); });
+  }
+  return { child, ended, exited };
 }
 
 // Runs `fn`, which captures, and adds to what it resolves with, or to its error, how many
@@ -145,15 +141,8 @@ async function recordClosingWindow(folder, name, { stopped = false } = {}) {
   fs.rmSync(file, { force: true });
   const target = spawn(await tools.helperBinary(TARGET), ["200", "200", "300", "200"], { stdio: ["ignore", "pipe", "pipe"] });
   try {
-    const shown = await new Promise((resolve, reject) => {
-      let said = "";
-      target.stdout.on("data", (data) => {
-        said += data;
-        const line = said.split("\n").find((l) => l.startsWith("{"));
-        if (line) resolve(JSON.parse(line));
-      });
-      target.on("close", (code) => reject(new Error(`pointer-target ended with status ${code}`)));
-    });
+    const [line] = await whenSaid(target, /^\{.*\}$/m);
+    const shown = JSON.parse(line);
     const { child, ended } = await node(["-e", `
       const { spawn } = require("node:child_process");
       const helper = spawn(${JSON.stringify(helper)}, ["record", ${JSON.stringify(file)}, "window", "${shown.window}", "10"], { stdio: ["ignore", "pipe", "inherit"] });

@@ -446,6 +446,8 @@ projects whose checks it runs beside it.
   it finds, so one it has found but not yet run can be deleted under it.
   `escapeXml(text)` escapes text for XML. `patcherChunk(bytes)` finds the patcher in an
   `.amxd`.
+- `ready.js`: `whenSaid(child, pattern, {streams, ms, late})` waits for a program to say that
+  it is ready, for `video.js` and the harness's checks.
 - `user-session.js`: runs a command where it sees the user's own Audio Units. A process
   started over ssh can't reach the user's component registrar. So outside the GUI session,
   the command runs as a one-shot launchd job in the user's GUI domain (`launchctl bootstrap

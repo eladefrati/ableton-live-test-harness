@@ -24,6 +24,7 @@ const { spawn } = require("node:child_process");
 const mac = require("./macos.js");
 const tools = require("./tools.js");
 const captures = require("./captures.js");
+const { whenSaid } = require("./ready.js");
 const { liveMainWindow, liveWindows } = require("./device-ui.js");
 
 class VideoError extends Error {}
@@ -157,21 +158,9 @@ async function recordVideo(file, { window, screen = false, seconds = MAX_SECONDS
   // Nothing may be waiting for it yet.
   ended.catch(() => {});
 
-  let timer;
-  try {
-    await Promise.race([
-      new Promise((resolve) => child.stdout.on("data", () => { if (/^recording$/m.test(said)) resolve(); })),
-      ended.then(() => { throw new VideoError("The video helper ended before it recorded"); }),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => {
-          child.kill("SIGTERM");
-          reject(new VideoError(`The video helper didn't start recording within ${system.startedMs} ms`));
-        }, system.startedMs);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  const recording = whenSaid(child, /^recording$/m, { ms: system.startedMs, late: `The video helper didn't start recording within ${system.startedMs} ms` })
+    .catch((error) => { throw new VideoError(error.message); });
+  await Promise.race([recording, ended.then(() => { throw new VideoError("The video helper ended before it recorded"); })]);
 
   // The run may exit while the helper records; the helper then finishes the file itself. A
   // caller that waits for the recording holds the run until it ends.
