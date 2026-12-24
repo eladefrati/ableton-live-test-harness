@@ -25,7 +25,8 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { connect } = require("../live.js");
 const mac = require("../macos.js");
-const { liveMainWindow } = require("../device-ui.js");
+const { liveMainWindow, openPluginWindow } = require("../device-ui.js");
+const { float } = require("../osc.js");
 const { recordVideo, runVideoCommand, videoFrame } = require("../video.js");
 const { CAPTURES } = require("../captures.js");
 const tools = require("../tools.js");
@@ -33,10 +34,14 @@ const tools = require("../tools.js");
 const CLI = path.join(__dirname, "..", "cli.js");
 const HELPER = path.join(__dirname, "..", "video.swift");
 const TARGET = path.join(__dirname, "pointer-target.swift");
+// Its `text` reads the text in a picture.
+const TEXT_READER = path.join(__dirname, "..", "device-ui.swift");
 const VIDEO = path.join(__dirname, "..", "video.js");
 // A recording stops within this of when it was asked to (the helper says it started 0.3 to
 // 0.5 s after it ran, and the length counts from there).
 const TOLERANCE_S = 0.6;
+
+const PLUGIN_TRACK = "video-record plug-in";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const near = (actual, expected) => Math.abs(actual - expected) <= TOLERANCE_S;
@@ -212,6 +217,25 @@ async function recordIgnoring(folder, name, signal, reason) {
   return `recorded ${((recording - launched) / 1000).toFixed(1)} s after its launch, ended ${seconds.toFixed(1)} s later: ${error.stderr.trim()}`;
 }
 
+// Opens AUDelay's own window on a track of the check's, with Live in front, and runs `fn` with
+// where the window is, the PluginWindow to move it by, and a call that sets Dry/Wet Mix, 0 to 1,
+// whose slider and number the window shows. The track goes afterwards, and the app that was in
+// front comes back.
+async function withPluginWindow(live, fn) {
+  const front = await mac.frontmostApp().catch(() => null);
+  const track = await live.createAudioTrack(PLUGIN_TRACK);
+  try {
+    const device = await live.loadDevice(track, "Plug-Ins", "AUv2/Apple/AUDelay");
+    const plugin = await openPluginWindow(live, { track, device });
+    // Parameter 1 is Dry/Wet Mix.
+    const setMix = (value) => live.send("/live/device/set/parameter/value", track, device, 1, float(value));
+    return await fn(await plugin.locate(), plugin, setMix);
+  } finally {
+    await live.deleteTracks([PLUGIN_TRACK], track);
+    if (front) await mac.giveBackFront(front).catch(() => {});
+  }
+}
+
 const CASES = [
   {
     name: "Live's main window, for 4 s",
@@ -362,6 +386,31 @@ const CASES = [
     },
   },
   {
+    name: "a plug-in's own window, for 4 s, with a parameter changed after 2 s",
+    run: (folder, live) => withPluginWindow(live, async (window, plugin, setMix) => {
+      const file = path.join(folder, "plugin-window.mov");
+      fs.rmSync(file, { force: true });
+      setMix(0.2);
+      await live.sync();
+      const video = await recordVideo(file, { window: window.id, seconds: 4 });
+      await sleep(2000);
+      setMix(0.8);
+      const result = await video.done();
+      if (result.early) throw new Error(`The result says it ended early: ${result.early}`);
+      if (!near(result.seconds, 4)) throw new Error(`The video is ${result.seconds} s long`);
+      // Read, since two frames of a picture that stands still can differ in how they were encoded.
+      const reader = await tools.helperBinary(TEXT_READER);
+      const said = [];
+      for (const [at, mix] of [[1, "20.0"], [3.5, "80.0"]]) {
+        const frame = await videoFrame(file, at, file.replace(/\.mov$/, `-${at}s.png`));
+        const shown = JSON.parse(await tools.run(reader, ["text", frame.file])).lines.map((line) => line.text);
+        if (!shown.some((text) => text.startsWith(mix))) throw new Error(`The frame at ${at} s doesn't show Dry/Wet Mix at ${mix}: ${shown.join(" | ")}`);
+        said.push(`${mix} % at ${at} s in ${path.basename(frame.file)}`);
+      }
+      return `${result.seconds.toFixed(2)} s; ${said.join(", ")}`;
+    }),
+  },
+  {
     name: "three recordings at once, for 3 s each, the last started while the others record",
     run: (folder) => allStopped(async () => {
       const start = (n) => {
@@ -473,7 +522,7 @@ async function main() {
     for (const c of CASES) {
       const started = Date.now();
       try {
-        const said = await c.run(folder);
+        const said = await c.run(folder, live);
         console.log(`PASS ${c.name} (${((Date.now() - started) / 1000).toFixed(1)} s): ${said}`);
       } catch (error) {
         failed++;

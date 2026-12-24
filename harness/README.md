@@ -341,7 +341,8 @@ projects whose checks it runs beside it.
   `.unfinished`, until the folder's prune deletes it (`captures.js`). The helper runs in a
   session of its own, a process group with no terminal, so Ctrl-C on the run doesn't reach
   it. The run stops it. A plug-in's own window shows only while Live is in front (ADR-0008),
-  so recording it needs Live in front throughout.
+  so recording it needs Live in front throughout. While Live isn't, the video stays on the
+  window's last picture, and the result doesn't say so.
   `videoFrame(file, seconds, png)` saves the frame the video shows at that time. It resolves
   with `{file, at, w, h, seconds}`, where `seconds` is the video's length. `videoFrame` is
   how an agent, which can't watch a video, sees what a video shows. With no `png`, the frame
@@ -612,6 +613,8 @@ projects whose checks it runs beside it.
   plays Live, so that its window changes, and makes these videos:
 
   - Live's main window, and the main display with Live in front, for 4 s each.
+  - The window of Apple's AUDelay for 4 s, on a track of the check's own, with Live in front.
+    Dry/Wet Mix goes from 20 % to 80 % after 2 s, and a frame from each half must show its value.
   - Three videos of Live's main window at once, for 3 s each, the last started while the
     others record. None may end early, and macOS must be told that each has stopped.
   - A video around a command that runs 3 s and exits 3. The status must come back.

@@ -785,6 +785,12 @@ JUCE says the mouse was dragged (ADR-0025).
   entries it cost 51 ms, and with 22 it cost 255 ms. On an Apple silicon Mac with more than 150
   it cost 19 s, and a capture or a recording begun meanwhile failed or waited. A 2 s recording
   there cost 9.7 s before `replayd` was killed and 0.18 s after (macOS 26).
+- A plug-in's own window records like Live's main one, title bar included, while Live is in
+  front. With another app in front, Live hides the window: the recording goes on, its picture
+  frozen, and moves again within about 1 s of Live coming back. The video is as long as it was
+  asked to be, and nothing in the result says that it froze. Closing the window ends the
+  recording with `early` ("Failed to find any displays or windows to capture"), as for any
+  window (Live 13.0b32, macOS 26, Apple silicon).
 - One recorder of each path: `replayd` tells its clients apart by their program's path. Of two
   to four recorders of one path started at once, one failed within 0.3 s with -3805 ("Failed
   during stream due to application connection being interrupted") and the others never got their
