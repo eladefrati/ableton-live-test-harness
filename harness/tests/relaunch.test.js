@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
 const path = require("node:path");
-const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
+const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
 const { Live } = require("../live.js");
 const { encode, decode } = require("../osc.js");
 const { tempFolder } = require("./temp-folder.js");
@@ -117,6 +117,54 @@ test("waitUp asks Live once more at the end of its time if the updater ran, and 
   };
   await waitUp(live(), Date.now(), __filename, { system: startingMac([true]), timeout: 500 });
   await assert.rejects(waitUp(live(), Date.now(), __filename, { system: startingMac([]), timeout: 500 }), /AbletonOSC didn't answer/);
+});
+
+// waitForUpdate on a machine where the programs named in looks[0] run at its first look, those in
+// looks[1] at its second, and so on, the last staying: what it says, and its promise.
+function waitingFor([...looks], { apps = [], ...options } = {}) {
+  const said = [];
+  let running;
+  const runs = async (name) => {
+    if (name === "Ableton Swapper") running = looks.length > 1 ? looks.shift() : looks[0]; // each look asks for it first
+    return running.includes(name);
+  };
+  return { said, waited: waitForUpdate(apps, (text) => said.push(text), { runs, everyMs: 5, ...options }) };
+}
+
+test("waitForUpdate says nothing and goes on at once when no update runs", async () => {
+  const { said, waited } = waitingFor([[]]);
+  await waited;
+  assert.deepEqual(said, []);
+});
+
+test("waitForUpdate waits until Live's updater has ended, and says so", async () => {
+  const { said, waited } = waitingFor([["Ableton Swapper"], ["Ableton Swapper"], []]);
+  await waited;
+  assert.equal(said.length, 2);
+  assert.match(said[0], /^info an update of Live is being put in place: waiting up to 60 s for it to finish/);
+  assert.match(said[1], /^info the update has finished, after \d+\.\d s$/);
+});
+
+test("waitForUpdate throws at its limit with the updater still running", async () => {
+  const { waited } = waitingFor([["Ableton Swapper"]], { timeout: 30 });
+  await assert.rejects(waited, /still being put in place after 0\.03 s.*Live isn't started.*run relaunch\.js again/);
+});
+
+test("waitForUpdate waits for the program that starts the updater only with an updated copy beside the Live", async (t) => {
+  const folder = tempFolder(t);
+  const app = path.join(folder, "Ableton Live 12 Standard.app");
+  const looks = () => [["Ableton Web Connector"], ["Ableton Swapper"], []];
+  const without = waitingFor(looks(), { apps: [app] });
+  await without.waited;
+  assert.deepEqual(without.said, []);
+  fs.mkdirSync(path.join(folder, ".Ableton Live 12 Standard_updated.app"));
+  const beside = waitingFor(looks(), { apps: [null, app] });
+  await beside.waited;
+  assert.equal(beside.said.length, 2);
+  // A copy an earlier update left, with nothing running, isn't waited for.
+  const left = waitingFor([[]], { apps: [app] });
+  await left.waited;
+  assert.deepEqual(left.said, []);
 });
 
 test("answerFor discards changes and deletes temp recordings, and knows no other dialog", () => {

@@ -40,8 +40,13 @@ Live does something unexpected.
   window list shows it (untitled, 260 x 256 points), and a capture of it reads well. A quit
   sent to that Live did nothing for 10 s, so `relaunch.js` killed it, and the next start was a
   normal one (Live 13.0b32, with a stand-in process of that name, not a real update).
-  `relaunch.js` looks for the process before the start and while Live doesn't answer. If it
-  ran, `relaunch.js` reads Live's windows for that message while it goes on asking Live
+  `relaunch.js` waits before the start until no such process runs, up to 60 s, and then fails
+  without starting Live. The updater starts about a second after Live has quit, so
+  `relaunch.js` also waits while `Ableton Web Connector`, which starts it, runs with a copy
+  named `.<Live's app name>_updated.app` beside the app. That part rests on one update's logs
+  and on unit tests, not on an update watched as it ran. The copy alone doesn't mean an
+  update: one was found with no update running. If the updater runs while the new Live doesn't
+  answer, `relaunch.js` reads Live's windows for that message while it goes on asking Live
   (`window-text.js`). A read that takes over 30 s is ended with all it started, and tried again.
   With a `screencapture` that never returned, `relaunch.js` ended at its 90 s with that reason.
 - Ending `swiftc` part way, by SIGTERM or SIGKILL, left the compiler it had started running

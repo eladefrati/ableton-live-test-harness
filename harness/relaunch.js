@@ -37,9 +37,10 @@
 // clean quit deletes it), so with no Live running it says the recovery data must go, whoever
 // stopped that Live.
 //
-// A Live started while an update of it is being put in place stops at a message saying so. The
-// run then stops too, naming it, with Live left as it is; another run after the update stops
-// that Live and starts the new one.
+// A Live started while an update of it is being put in place stops at a message saying so. So
+// the run waits for the update to finish before it starts Live, up to UPDATE_MS, and fails with
+// Live not started if it goes on longer. If the message comes up all the same, the run names
+// it and stops, with Live left as it is; another run stops that Live and starts the new one.
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -56,6 +57,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const HANG_MS = 10000; // Live exited about 3 s after the last answer in every run measured
 const START_MS = 90000;
 const WARM_MS = 30000;
+const UPDATE_MS = 60000; // the one update measured took 4 s, most of it deleting the old app (live-notes.md)
 const SUITE = "/Applications/Ableton Live 12 Suite.app";
 const RECOVERY_DATA = ["CrashRecoveryInfo.cfg", "Undo", "BaseFiles"];
 // Saved by Live 12.4.25b1; Suite 12.4.3 opens it too.
@@ -66,6 +68,9 @@ const LOCAL = path.join(__dirname, "local.json");
 // The program that puts a downloaded update in place once Live has quit. A Live started while
 // it runs stops at a message with this text, which isn't a LOM dialog (live-notes.md).
 const UPDATER = "Ableton Swapper";
+// The program that downloads and prepares an update, and starts UPDATER about a second after
+// Live quits. It also runs for the first seconds of every Live, with no update.
+const UPDATE_STARTER = "Ableton Web Connector";
 const UPDATE_MESSAGE = /automatic update of Live currently in progress/;
 
 // The Lives in /Applications, by path.
@@ -269,7 +274,29 @@ async function start(app, file) {
   }
 }
 
-const updaterRuns = () => run("pgrep", ["-x", UPDATER]).then(() => true, () => false);
+const programRuns = (name) => run("pgrep", ["-x", name]).then(() => true, () => false);
+const updaterRuns = () => programRuns(UPDATER);
+
+// Waits until no update of Live is being put in place, which a Live started meanwhile would
+// stop at, and says so if there is one. Throws if it goes on longer than `timeout`. Call it
+// once Live has quit. `apps` are the paths of the Live that quit and of the one to start (null
+// for none). Until UPDATER runs, an update about to start shows only as UPDATE_STARTER running
+// with an updated copy of the app beside it, and an earlier update can leave such a copy.
+async function waitForUpdate(apps, say, { runs = programRuns, timeout = UPDATE_MS, everyMs = 200 } = {}) {
+  const copied = () => apps.some((app) => app && fs.existsSync(path.join(path.dirname(app), `.${path.basename(app, ".app")}_updated.app`)));
+  const updating = async () => (await runs(UPDATER)) || (copied() && (await runs(UPDATE_STARTER)));
+  if (!(await updating())) return;
+  const began = Date.now();
+  say(`info an update of Live is being put in place: waiting up to ${timeout / 1000} s for it to finish`);
+  while (await updating()) {
+    if (Date.now() - began >= timeout) {
+      throw new Error(`An update of Live is still being put in place after ${timeout / 1000} s, and a Live started meanwhile `
+        + "stops at a message saying so. Live isn't started: run relaunch.js again once the update is done");
+    }
+    await sleep(everyMs);
+  }
+  say(`info the update has finished, after ${((Date.now() - began) / 1000).toFixed(1)} s`);
+}
 
 // Reads Live's windows over and over, in the background, until UPDATE_MESSAGE is among their
 // text (`found`) or stop() is called, which also stops a read under way. `problem` says why the
@@ -292,12 +319,12 @@ function watchForUpdateMessage(readWindows) {
 }
 
 // Waits until the Live started at `began` answers, on `file` with no dialog open, and resolves
-// with how long that took. `updating` is whether Live's updater ran just before the start. If
-// it did, or runs while Live doesn't answer, Live's windows are read for its message that an
-// update is in progress, while Live goes on being asked, and Live is asked once more at the
-// end. Without the updater they aren't read, since a start takes seconds and reading needs
-// Screen Recording. `system` is what this uses of the machine, so a test can stand in for it.
-async function waitUp(live, began, file, { updating = false, timeout = START_MS, system = {} } = {}) {
+// with how long that took. If Live's updater runs while Live doesn't answer, one that started
+// after waitForUpdate looked, Live's windows are read for its message that an update is in
+// progress, while Live goes on being asked, and Live is asked once more at the end. Without the
+// updater they aren't read, since a start takes seconds and reading needs Screen Recording.
+// `system` is what this uses of the machine, so a test can stand in for it.
+async function waitUp(live, began, file, { timeout = START_MS, system = {} } = {}) {
   const { updaterRuns: runs = updaterRuns, windowText: readWindows = (signal) => windowText({ signal }) } = system;
   // Whether Live answers AbletonOSC ("silent" if not), and is ready ("up") or still starting.
   const look = async () => {
@@ -332,8 +359,7 @@ async function waitUp(live, began, file, { updating = false, timeout = START_MS,
         throw new Error("Live was started while an automatic update of it was being put in place, and stopped at its message "
           + "saying so. Live is left running with it open: run relaunch.js again in a few moments, once the update is done");
       }
-      updating = updating || await runs();
-      if (updating && !watch) watch = watchForUpdateMessage(readWindows);
+      if (!watch && (await runs())) watch = watchForUpdateMessage(readWindows);
     }
     if (watch && (await look()) === "up") return Date.now() - began;
   } finally {
@@ -402,10 +428,10 @@ async function main(argv) {
     });
     let ms;
     try {
-      const updating = await updaterRuns();
+      await waitForUpdate([running, app], say);
       const began = Date.now();
       await start(app, file);
-      ms = await waitUp(live, began, file, { updating });
+      ms = await waitUp(live, began, file);
     } finally {
       if (display) display.stop();
     }
@@ -435,4 +461,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, stop, SUITE, installedLives, readApp, chooseLive };
+module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, stop, SUITE, installedLives, readApp, chooseLive };
