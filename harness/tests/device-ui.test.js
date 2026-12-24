@@ -668,11 +668,71 @@ test("what a killed window capture wrote is never reported as a later capture of
   let written;
   const wrote = new Promise((resolve) => { written = resolve; });
   // A capture that never ends stands for a run killed after its picture was written.
-  const killed = { ...captureSystem(), capture: async (id, at) => { fs.writeFileSync(at, "stale"); written(); await new Promise(() => {}); } };
+  const killed = { ...captureSystem(), capture: async (id, at) => { fs.writeFileSync(at, "stale"); written(at); await new Promise(() => {}); } };
   captureWindow(file, {}, killed);
-  await wrote;
-  await assert.rejects(captureWindow(file, {}, captureSystem({ writes: false })), (error) => error instanceof DeviceUiError && error.message.includes(file));
-  assert.equal(fs.existsSync(file), false);
+  const stale = await wrote;
+  try {
+    await assert.rejects(captureWindow(file, {}, captureSystem({ writes: false })), (error) => error instanceof DeviceUiError && error.message.includes(file));
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    // The folder the capture that never ends would have removed.
+    fs.rmSync(path.dirname(stale), { recursive: true, force: true });
+  }
+}));
+
+test("a window capture that never ends, as one whose run was killed, is being written in the harness's temp folder, with nothing beside the file", () => inTempFolder(async (folder) => {
+  const { captureWindow } = require("../device-ui.js");
+  const { inHarnessTemp } = require("../macos.js");
+  const file = path.join(folder, "live.png");
+  let written;
+  const wrote = new Promise((resolve) => { written = resolve; });
+  const killed = { ...captureSystem(), capture: async (id, at) => { fs.writeFileSync(at, "partial"); written(at); await new Promise(() => {}); } };
+  captureWindow(file, {}, killed);
+  const at = await wrote;
+  try {
+    assert.deepEqual(fs.readdirSync(folder), []);
+    assert.equal(inHarnessTemp(at), true);
+  } finally {
+    if (inHarnessTemp(at)) fs.rmSync(path.dirname(at), { recursive: true, force: true });
+  }
+}));
+
+test("captureWindow throws DeviceUiError naming the file when its folder is missing or the capture fails, and leaves nothing in the harness's temp folder", () => inTempFolder(async (folder) => {
+  const { captureWindow } = require("../device-ui.js");
+  const names = (file, reason) => (error) => error instanceof DeviceUiError && error.message.includes(file) && reason.test(error.message);
+  const used = [];
+  const system = { ...captureSystem(), capture: async (id, at) => { used.push(path.dirname(at)); fs.writeFileSync(at, `window ${id}`); } };
+  const missing = path.join(folder, "missing", "live.png");
+  await assert.rejects(captureWindow(missing, {}, system), names(missing, /ENOENT/));
+  assert.deepEqual(fs.readdirSync(folder), []);
+  const file = path.join(folder, "live.png");
+  const failing = { ...captureSystem(), capture: async (id, at) => { used.push(path.dirname(at)); throw new DeviceUiError("could not create image from window"); } };
+  await assert.rejects(captureWindow(file, {}, failing), names(file, /could not create image from window/));
+  assert.deepEqual(fs.readdirSync(folder), []);
+  assert.equal(used.length, 2);
+  assert.deepEqual(used.filter((at) => fs.existsSync(at)), []);
+}));
+
+test("captureWindow saves to a file on another volume than the harness's temp folder, by a copy beside the file that is renamed over it", () => inTempFolder(async (folder) => {
+  const { captureWindow } = require("../device-ui.js");
+  const file = path.join(folder, "live.png");
+  fs.writeFileSync(file, "old");
+  const rename = fs.renameSync;
+  const renamed = [];
+  // The first rename, from the temp folder, fails as one across volumes does.
+  fs.renameSync = (from, to) => {
+    renamed.push([path.dirname(from) === folder, to]);
+    if (renamed.length === 1) throw Object.assign(new Error("EXDEV: cross-device link not permitted"), { code: "EXDEV" });
+    return rename(from, to);
+  };
+  try {
+    await captureWindow(file, {}, captureSystem());
+  } finally {
+    fs.renameSync = rename;
+  }
+  assert.deepEqual(renamed, [[false, file], [true, file]]);
+  assert.equal(fs.readFileSync(file, "utf8"), "window 7");
+  assert.deepEqual(fs.readdirSync(folder), ["live.png"]);
 }));
 
 test("a capture of Live's window given no path that writes nothing throws DeviceUiError naming the captures folder, not the hidden one in it, and leaves nothing in the captures folder", () => inTempFolder(async (root) => {

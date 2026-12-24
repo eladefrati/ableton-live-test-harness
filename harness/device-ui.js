@@ -915,29 +915,50 @@ async function liveMainWindow(system = machine) {
   return system.window();
 }
 
+// Moves a finished capture, `from`, to `file`, replacing a file there. On another volume than
+// `from`, which a rename can't cross, it is first copied beside `file` under a random name,
+// then renamed over it, so `file` is never part of a picture.
+function moveCapture(from, file) {
+  try {
+    fs.renameSync(from, file);
+    return;
+  } catch (error) {
+    if (error.code !== "EXDEV") throw error;
+  }
+  const random = crypto.randomBytes(4).toString("hex");
+  const beside = path.join(path.dirname(file), `${path.basename(file, path.extname(file))}-capturing-${random}.png`);
+  try {
+    fs.copyFileSync(from, beside);
+    fs.renameSync(beside, file);
+  } finally {
+    fs.rmSync(beside, { force: true });
+  }
+}
+
 // Saves a picture of one of Live's windows to `file` (PNG), with Live left where it is, since
 // the capture works behind other windows. The window is Live's main one, or the one with the
 // id `window` (from liveWindows); a window that isn't Live's is refused. Needs Screen
 // Recording for the terminal app, not the click host. Resolves with the window captured.
 //
-// screencapture exits 0 when it can't write its file, so the capture is written beside `file`
-// and replaces it only once it is there. A folder that is missing or can't be written throws,
-// and leaves a file already at `file` as it was. The name beside it is random, so neither
-// another capture under way nor what a killed one left can be taken for this one's picture.
+// screencapture exits 0 when it can't write its file, so the capture is written in a folder
+// of its own in the harness's temp folder and moved to `file` only once it is there. A run
+// killed while it captures leaves the capture in that temp folder, not beside `file`. A
+// capture that fails, and a folder of `file`'s that is missing or can't be written, throw
+// DeviceUiError naming `file`, and leave a file already there as it was.
 async function captureWindow(file, { window: id } = {}, system = machine) {
   await system.wake();
   const window = id === undefined ? await system.window() : (await system.windows()).find((w) => w.id === id);
   if (!window) throw new DeviceUiError(`Live has no window ${id} on screen`);
-  const random = crypto.randomBytes(4).toString("hex");
-  const writing = path.join(path.dirname(file), `${path.basename(file, path.extname(file))}-capturing-${random}.png`);
+  const folder = mac.tempFolder("capture-window-");
+  const writing = path.join(folder, "window.png");
   try {
     await system.capture(window.id, writing);
-    if (!fs.existsSync(writing)) {
-      throw new DeviceUiError(`Couldn't save the picture of Live's window as ${file}: screencapture wrote no file. Not captured`);
-    }
-    fs.renameSync(writing, file);
+    if (!fs.existsSync(writing)) throw new Error("screencapture wrote no file");
+    moveCapture(writing, file);
+  } catch (error) {
+    throw new DeviceUiError(`Couldn't save the picture of Live's window as ${file}: ${error.message}. Not captured`, { cause: error });
   } finally {
-    fs.rmSync(writing, { force: true });
+    fs.rmSync(folder, { recursive: true, force: true });
   }
   return window;
 }

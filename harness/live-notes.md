@@ -746,14 +746,19 @@ JUCE says the mouse was dragged (ADR-0025).
   destination") and still exits 0. It does write a file inside a hidden folder. It also
   exits 0, saying the same on stderr, when the file's folder doesn't exist or can't be
   written, and a file already at the path stays as it was. So `captureWindow` has
-  `screencapture` write `<name>-capturing-<random>.png` beside the file (`<random>` 8 hex
-  digits new for each capture). It replaces the file only once that capture is there. Each
-  case throws `DeviceUiError` naming the file (in the captures folder, by its name there, not
-  its hidden one), `cli.js` exits 1, and a file already there is left as it was. A read-only
-  file in a folder that can be written is replaced. A run killed while it captures can leave
-  the capture beside a path the caller gave, where nothing deletes it. In the captures folder
-  it is in the `.unfinished` folder, whose prune deletes it once it is 7 days old and another
-  capture is saved there. `startCapture` makes a missing folder first, for `cli.js capture`,
+  `screencapture` write into a folder of its own in the harness's temp folder, and moves the
+  capture to the file only once it is there. A file whose folder is missing or can't be
+  written, and a `screencapture` that fails or writes nothing, throw `DeviceUiError` naming
+  the file (in the captures folder, by its name there, not its hidden one), `cli.js` exits 1,
+  and a file already there is left as it was. A file name that starts with a dot is saved,
+  since `screencapture` doesn't write under it. A read-only
+  file in a folder that can be written is replaced. `cli.js capture` killed (SIGKILL) while
+  `screencapture` ran left `<name>-capturing-<random>.png` beside the path it was given in 1
+  of 4 runs, when the capture was written there; written in the temp folder, a killed run's
+  capture stays in that folder, which `relaunch.js` and `quit.js` empty. For a file on
+  another volume than the temp folder, the finished capture is copied beside the file under
+  that name and renamed over it, and a run killed during the copy can still leave it (macOS
+  26.7.2). `startCapture` makes a missing folder first, for `cli.js capture`,
   `plugin-window`, `video`, and `video-frame` alike, and a capture that then fails deletes the
   folders made for it, unless something is in them, such as the part of a video that was
   recorded. A folder that another capture of the same process is being saved to stays, and

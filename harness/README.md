@@ -368,9 +368,11 @@ projects whose checks it runs beside it.
   are still empty, once no other capture of its process is being saved there. The error of
   one that fails in the captures folder gives its name there, not its hidden one. A path
   inside the folder follows the folder's rules. A capture of Live's window
-  (`captureWindow`, `cli.js capture`) is written beside its file as
-  `<name>-capturing-<random>.png` and renamed to it once whole. A run killed while it
-  captures can leave that file there, and nothing deletes it outside the captures folder.
+  (`captureWindow`, `cli.js capture`) is written in the harness's temp folder and moved to
+  its file once whole. A run killed while it captures leaves it in that temp folder, which
+  `relaunch.js` and `quit.js` empty, and nothing beside the file. Only for a file on another
+  volume than the temp folder is the whole picture copied beside it first, as
+  `<name>-capturing-<random>.png`, and a run killed during that copy can leave it there.
   `node harness/captures.js finished` lists the folder's finished captures, for `remote.sh`.
 - `doctor.js`: a read-only check that Live is ready to be driven. Run it first. What it
   checks and what to do about each line are in the
