@@ -769,6 +769,15 @@ JUCE says the mouse was dragged (ADR-0025).
   recording ended early. So `video.swift` takes a file finished before any stop as ended early,
   and waits up to 2 s for the reason, or else says "The stream ended before it was stopped"
   (macOS 26, Intel Mac).
+- macOS isn't told that a recording has stopped when its window closed first. Its recording
+  service, `replayd`, tells `systemstatusd` when each capture starts and stops, a still's too.
+  For a window that closed, it logged "Stop stream failed" and sent no stop (2 of 2 recordings),
+  and a stop sent by the recorder is refused by then. Every other capture of the same run of
+  `harness/checks/video-record.js` got its stop, also where the recorder had failed and exited.
+  Before that run each such update took about 0.2 s. After some 150 to 190 recordings whose window
+  closed, one 2 s recording of the display cost `systemstatusd` 19 s of CPU, and a capture or a
+  recording begun meanwhile could fail or wait. That those recordings are the cause isn't proven
+  (macOS 26, Apple silicon).
 - A recording's file starts before its stream says that it captures: ScreenCaptureKit called
   `recordingOutputDidStartRecording` 10 to 34 ms before it called back `startCapture`, for a
   window and for the display. `stopCapture` in between fails with -3808 ("Failed to stop a
