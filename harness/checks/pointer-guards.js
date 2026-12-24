@@ -157,6 +157,13 @@
 //
 // The check takes about 290 s. It takes the pointer, so it refuses, posting nothing, anywhere
 // but on the click host ("clickHost" in harness/local.json). Exits 1 on failure.
+//
+//   node harness/checks/pointer-guards.js
+//   node harness/checks/pointer-guards.js --only <text>
+//
+// With --only it runs just the cases whose names, as it prints them, have <text>, to try a
+// case while working on it, and says how many of the cases that was. It exits 1 if none has.
+// A commit still needs the whole check (CONTRIBUTING.md).
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -1801,6 +1808,9 @@ async function failures(test, binaries) {
 }
 
 async function main() {
+  const args = process.argv.slice(2);
+  if (args.length && !(args.length === 2 && args[0] === "--only" && args[1])) throw new Error("usage: node harness/checks/pointer-guards.js [--only <text>]");
+  const only = args[1];
   if (hostname() !== readClickHost()) {
     throw new Error(`pointer-guards.js posts real mouse events, so it runs only on the click host ("clickHost" in harness/local.json), which ${hostname()} isn't. Nothing posted`);
   }
@@ -1827,34 +1837,46 @@ async function main() {
       report(`the modifier keys held as the check started (${heldAtStart.join(", ")}) are let go of before its first case`,
         still.length ? [`still held after their release was posted: ${still.join(", ")}`] : []);
     }
+    // Runs a case and reports it, unless --only leaves it out. A case that presses the stop
+    // key or a Shift-click (`keys`) must also leave no modifier held.
+    let [ran, skipped] = [0, 0];
+    const check = async (name, failed, { keys = false } = {}) => {
+      const printed = keys ? `${name}; no modifier key is left held` : name;
+      if (only !== undefined && !printed.includes(only)) {
+        skipped += 1;
+        return;
+      }
+      ran += 1;
+      report(printed, keys ? [...(await failed()), ...(await leftHeld(binaries))] : await failed());
+    };
+    const withKey = { keys: true };
     for (const pid of NO_RUNS) {
-      report(`the overlay refuses the process id ${pid} for its run: it says nothing, and exits 1 with its usage`, await unrefused(binaries.overlay, pid));
+      await check(`the overlay refuses the process id ${pid} for its run: it says nothing, and exits 1 with its usage`, () => unrefused(binaries.overlay, pid));
     }
-    // Every case that presses the stop key or a Shift-click must leave no modifier held.
-    const withKey = async (name, failed) => report(`${name}; no modifier key is left held`, [...(await failed), ...(await leftHeld(binaries))]);
-    for (const test of CASES) {
-      if (test.modifiers) await withKey(test.name, failures(test, binaries));
-      else report(test.name, await failures(test, binaries));
-    }
-    for (const test of KEY_CASES) await withKey(test.name, failures(test, binaries));
-    for (const test of UNREAPED) report(test.name, await unreapedFailures(test, binaries));
-    await withKey("the stop key pressed before the overlay says that its windows are on screen is taken as an early Stop: it says stopping, "
-      + "then shown once the pill is listed, with the border left out and the pill reading Stopping", earlyKeyFailures(binaries));
-    await withKey("the stop key with another app in front: the pill shows the key, the key stops the run, the app doesn't get it while the "
-      + "overlay is up, and gets it once the overlay has gone", keyTargetFailures(binaries));
-    await withKey("the stop key with another app in front once the overlay has been killed (SIGKILL): the app gets it", keyTargetFailures(binaries, { killed: true }));
+    for (const test of CASES) await check(test.name, () => failures(test, binaries), { keys: test.modifiers });
+    for (const test of KEY_CASES) await check(test.name, () => failures(test, binaries), withKey);
+    for (const test of UNREAPED) await check(test.name, () => unreapedFailures(test, binaries));
+    await check("the stop key pressed before the overlay says that its windows are on screen is taken as an early Stop: it says stopping, "
+      + "then shown once the pill is listed, with the border left out and the pill reading Stopping", () => earlyKeyFailures(binaries), withKey);
+    await check("the stop key with another app in front: the pill shows the key, the key stops the run, the app doesn't get it while the "
+      + "overlay is up, and gets it once the overlay has gone", () => keyTargetFailures(binaries), withKey);
+    await check("the stop key with another app in front once the overlay has been killed (SIGKILL): the app gets it", () => keyTargetFailures(binaries, { killed: true }), withKey);
     const modifiers = binaries.stopKey.modifiers;
     for (const [name, held, command] of [
       ["a click the helper posts while a person holds the stop key's modifiers", modifiers, click],
       ["a drag the helper posts while a person holds the stop key's modifiers", modifiers, drag],
       ["a click the helper posts while a person holds Shift", ["shift"], click],
     ]) {
-      await withKey(`${name} carries them on its button events, and the keyboard still reads them held`, heldModifiersFailures(binaries, held, command));
+      await check(`${name} carries them on its button events, and the keyboard still reads them held`, () => heldModifiersFailures(binaries, held, command), withKey);
     }
-    report("a click the helper posts with no modifier key held carries none on its button events, and the keyboard reads none held", await heldModifiersFailures(binaries, [], click));
-    await withKey("two overlays: the second's claim on the stop key is refused, its pill shows no key and its Stop still works, and one press of "
-      + "the key stops only the first run", twoOverlaysFailures(binaries));
+    await check("a click the helper posts with no modifier key held carries none on its button events, and the keyboard reads none held", () => heldModifiersFailures(binaries, [], click));
+    await check("two overlays: the second's claim on the stop key is refused, its pill shows no key and its Stop still works, and one press of "
+      + "the key stops only the first run", () => twoOverlaysFailures(binaries), withKey);
     report("no modifier key is held at the end of the check", await leftHeld(binaries));
+    if (only !== undefined) {
+      console.log(`--only ${JSON.stringify(only)}: ran ${ran} of the ${ran + skipped} cases`);
+      if (!ran) process.exitCode = 1;
+    }
   } finally {
     display.stop();
   }
