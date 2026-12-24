@@ -10,7 +10,7 @@
 //   node harness/checks/video-record.js [--out <folder>]
 //
 // Without --out the videos and frames go to a temp folder, deleted at the end. Takes about
-// 2 minutes.
+// 4 minutes.
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");

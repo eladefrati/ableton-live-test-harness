@@ -655,7 +655,7 @@ projects whose checks it runs beside it.
   save to the captures folder, moved out of its unfinished folder, and say where. The check
   deletes what they saved. The frames are for looking at. With `--out` the videos and frames
   are kept in that folder, and otherwise deleted. The check leaves the transport stopped,
-  and takes about 2 minutes.
+  and takes about 4 minutes.
 - `checks/midi-map.js`: checks `midi.js` (ADR-0018) and the map modes on Auto Filter. It
   opens the `Harness` port, maps Frequency to a CC in MIDI Map Mode (a press through
   `device-ui.js` and a CC), and checks that CCs then move Frequency to its ends and between.
