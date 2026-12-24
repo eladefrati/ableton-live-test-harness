@@ -782,6 +782,11 @@ JUCE says the mouse was dragged (ADR-0025).
   recorder ends 10 s after the stop with status 1 and says which: "no picture came. The
   display may be asleep", or "the stream never said that it captures" (seen with a copy of the
   helper that ignores one of them).
+- macOS's list of windows, which a recorder asks for before it records, can fail to come. It
+  gave no answer within 45 s after about 150 recordings in half an hour, while macOS's
+  `systemstatusd` used a whole core (macOS 26, Apple silicon). A recorder that watched its run
+  only once it recorded outlived a killed run by as long as that. So `video.swift` watches the
+  run from its start, and a recorder that isn't recording yet ends at once.
 - `recordVideo` and `cli.js video --seconds` refuse a length that isn't a finite number of
   seconds above 0, and so does `video.swift`. The helper took `Infinity`, and only a stop
   would have ended that recording.

@@ -331,6 +331,7 @@ projects whose checks it runs beside it.
     ssh session of a run on the remote ends. The run itself goes on, and the result doesn't
     say why the recording stopped.
 
+  A recorder still waiting for macOS's list of windows by then ends at once, with no file.
   A run whose stderr goes to a process still reading it, such as a check that started the
   run, records on. The file is whole each time. A run that fails or is killed still leaves
   the video up to then, and need not wait for it. A helper killed itself leaves its file

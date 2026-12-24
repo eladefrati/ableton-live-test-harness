@@ -619,3 +619,37 @@ test("the helper's errors end it with status 1 once nothing reads its stderr, as
   const [code, signal] = await new Promise((resolve) => child.on("exit", (...ended) => resolve(ended)));
   assert.deepEqual({ code, signal }, { code: 1, signal: null });
 });
+
+// The helper with macOS's list of windows replaced by one that never comes, so nothing is
+// recorded. Built once, for the tests below.
+let withoutList;
+function helperWithoutList() {
+  withoutList ??= (async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "video-test-"));
+    process.on("exit", () => fs.rmSync(folder, { recursive: true, force: true }));
+    const asks = "content = try await SCShareableContent";
+    const parts = fs.readFileSync(path.join(__dirname, "..", "video.swift"), "utf8").split(asks);
+    assert.equal(parts.length, 2, "video.swift asks for the list of windows once");
+    const source = path.join(folder, "video-without-list.swift");
+    fs.writeFileSync(source, parts.join(`try await Task.sleep(for: .seconds(600))\n        ${asks}`));
+    return require("../tools.js").helperBinary(source, folder);
+  })();
+  return withoutList;
+}
+
+test("a recorder whose run is killed before it records ends, though macOS's list of windows never comes",
+  { skip: (!hasDeveloperTools && "no developer tools") || (before15 && "the helper needs macOS 15"), timeout: 300000 }, async (t) => {
+  const binary = await helperWithoutList();
+  const run = spawn(process.execPath, ["-e", `
+    const recorder = require("node:child_process").spawn(process.argv[1], ["record", "/nowhere/a.mov", "screen", "1"], { stdio: "ignore", detached: true });
+    console.log(recorder.pid);
+    setInterval(() => {}, 1000);`, binary], { stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => run.kill("SIGKILL"));
+  const recorder = Number(await new Promise((resolve) => run.stdout.once("data", resolve)));
+  t.after(() => { try { process.kill(recorder, "SIGKILL"); } catch {} });
+  // Past its start, waiting for the list.
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  assert.ok(running(recorder), "the recorder waits");
+  run.kill("SIGKILL");
+  assert.ok(await until(() => !running(recorder)), "the recorder ended within 5 s of its run");
+});

@@ -11,10 +11,10 @@
 // with "early", the reason, when the stream ended before it was stopped (its window closed).
 // It stops after <seconds>, on SIGINT, SIGTERM or SIGHUP, when the process that started it
 // ends, or when nothing reads the run's output any more (fd 3, below), and finishes the file
-// each time. A file it was writing when it was killed is whole up to then, at <out.mov>, not
-// renamed. SCRecordingOutput writes it as it goes (a recorder killed 5 s in left 5 s). While
-// it records the display is kept on. A display that sleeps leaves the video on its last
-// picture.
+// each time. While it still waits for macOS's list of windows, it ends at once, with no file.
+// A file it was writing when it was killed is whole up to then, at <out.mov>, not renamed.
+// SCRecordingOutput writes it as it goes (a recorder killed 5 s in left 5 s). While it records
+// the display is kept on. A display that sleeps leaves the video on its last picture.
 //
 // frame saves the frame shown at <seconds> and prints {"at", "w", "h", "seconds"}: the time of
 // that frame, its size in pixels, and the video's length.
@@ -257,6 +257,12 @@ func record(_ file: URL, target: [String], seconds: Double, then finished: URL?)
     // Process 1 from the start: the run ended before this got going, and nothing would stop
     // the recording before its length.
     if PARENT == 1 { fail("The run that started the recording had already ended") }
+    // From here on, since what comes before the stream, the list of windows above all, can take
+    // any time, or never come.
+    stopOnSignalsAndParent {
+        guard let recorder else { fail("The recording was stopped before it started") }
+        recorder.stop()
+    }
     var assertion = IOPMAssertionID(0)
     IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                 IOPMAssertionLevel(kIOPMAssertionLevelOn), "Recording a video of Live" as CFString, &assertion)
@@ -287,8 +293,6 @@ func record(_ file: URL, target: [String], seconds: Double, then finished: URL?)
         } catch {
             fail("The recording couldn't start: \(error.localizedDescription)")
         }
-        // After start, which made the stream that stop() stops.
-        stopOnSignalsAndParent { made.stop() }
     }
 }
 
