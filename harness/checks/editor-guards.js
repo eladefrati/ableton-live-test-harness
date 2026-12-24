@@ -545,13 +545,15 @@ async function main() {
     binaries[name] = await tools.helperBinary(path.join(HARNESS, `${source}.swift`));
   }
   const live = await connect({ timeout: 5000 });
-  const display = await mac.keepDisplayOn();
-  let [first, tap, plugin] = [undefined, null, null];
+  let [first, tap, plugin, display] = [undefined, null, null, null];
   const report = (name, failed) => {
     console.log(failed.length ? `FAIL: ${name}: ${failed.join("; ")}` : `PASS: ${name}`);
     if (failed.length) process.exitCode = 1;
   };
   try {
+    // Inside the try, so that a display that doesn't wake still closes the client, whose
+    // socket would keep the run from ending.
+    display = await mac.keepDisplayOn();
     first = await live.get("song", "num_tracks");
     const track = await live.createAudioTrack(TRACK);
     const device = await live.loadDevice(track, "Plug-Ins", ITEM);
@@ -587,7 +589,7 @@ async function main() {
         if (first !== undefined) await live.deleteTracks([TRACK], first);
       } finally {
         live.close();
-        display.stop();
+        if (display) display.stop();
       }
     }
   }
