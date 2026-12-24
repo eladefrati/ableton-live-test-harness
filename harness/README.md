@@ -616,6 +616,8 @@ projects whose checks it runs beside it.
   - Live's main window, and the main display with Live in front, for 4 s each.
   - The window of Apple's AUDelay for 4 s, on a track of the check's own, with Live in front.
     Dry/Wet Mix goes from 20 % to 80 % after 2 s, and a frame from each half must show its value.
+  - The same window for 4 s, with another app brought to the front so that, about 3 s in, Live
+    hides it and the video stands still, black. The comparison of its frames must say that it froze.
   - Three videos of Live's main window at once, for 3 s each, the last started while the
     others record. None may end early, and macOS must be told that each has stopped.
   - A video around a command that runs 3 s and exits 3. The status must come back.
@@ -643,9 +645,9 @@ projects whose checks it runs beside it.
   Each video must be within 0.6 s of its length. The one around the command must be within
   1.2 s over its length, and the Ctrl-C one at least 2.4 s long. A window's frames must be
   the window's size at the display's scale. Each video must have a frame at each time
-  checked, saved beside it. The frames of a video that moved, at each second and 0.25 s
-  before its end, must each differ from the one before. So a video that froze, as one does
-  while the display sleeps, fails.
+  checked, saved beside it. The frames of a video that moved, at each second and every 0.25 s
+  of its last one, must each differ from the one before. So a video that froze, as one does
+  while the display sleeps, fails, unless it froze in its last 0.5 s.
   The check also runs `cli.js video`, `capture`, and `video-frame` with no file. Each must
   save to the captures folder, moved out of its unfinished folder, and say where. The check
   deletes what they saved. The frames are for looking at. With `--out` the videos and frames

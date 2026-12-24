@@ -46,12 +46,13 @@ function within(promise, ms, message) {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
-// The times to compare the frames of a video `seconds` long at: each whole second, and 0.25 s
-// before its end, so a video that froze in its last second fails too.
+// The times to compare the frames of a video `seconds` long at: each whole second until its last
+// second, and every 0.25 s in that one, so a video that froze only there fails too, unless it
+// froze in its last 0.5 s.
 function timesIn(seconds) {
   const times = [];
-  for (let at = 1; at <= seconds - 0.75; at++) times.push(at);
-  return [...times, Number((seconds - 0.25).toFixed(2))];
+  for (let at = 1; at <= seconds - 1.25; at++) times.push(at);
+  return [...times, ...[1, 0.75, 0.5, 0.25].map((left) => Number((seconds - left).toFixed(2)))];
 }
 
 // Waits up to `ms` for `fn` to resolve, trying again every 250 ms; rejects with its last error.
@@ -401,6 +402,31 @@ const CASES = [
         said.push(`${mix} % at ${at} s in ${path.basename(frame.file)}`);
       }
       return `${result.seconds.toFixed(2)} s; ${said.join(", ")}`;
+    }),
+  },
+  {
+    name: "a plug-in's own window that Live hides in the last second of a video, which must count as frozen",
+    run: (folder, live) => withPluginWindow(live, async (window, plugin, setMix) => {
+      const file = path.join(folder, "plugin-hidden.mov");
+      fs.rmSync(file, { force: true });
+      // Goes round in 1.85 s, so that the frames compared before the last second differ.
+      let step = 0;
+      const moving = setInterval(() => setMix((step++ % 37) / 37), 50);
+      const video = await recordVideo(file, { window: window.id, seconds: 4 }).catch((error) => {
+        clearInterval(moving);
+        throw error;
+      });
+      // Live hides it about 0.5 s after another app is told to come to the front, and the video
+      // is black from then on.
+      await sleep(2600);
+      await tools.run("osascript", ["-e", 'tell application "Finder" to activate']);
+      const result = await video.done().finally(() => clearInterval(moving));
+      const times = timesIn(result.seconds);
+      const froze = await frames(file, times).then(() => null, (error) => error.message);
+      if (!froze) throw new Error(`The frames at ${times.join(", ")} s all differ, though the picture stood still`);
+      const from = /^The frames at ([\d.]+) and [\d.]+ s are the same: the video froze$/.exec(froze)?.[1];
+      if (!(Number(from) >= result.seconds - 1.01)) throw new Error(froze);
+      return `${result.seconds.toFixed(2)} s: ${froze}`;
     }),
   },
   {
