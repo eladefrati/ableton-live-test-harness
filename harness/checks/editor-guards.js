@@ -8,8 +8,8 @@
 // Accessibility. The check adds an audio track with AUDelay, opens its window, and runs the
 // helper against the editor's Dry/Wet Mix slider, as a run does, with a click token, once for
 // each command in each case. It compares the helper's exit status and error, the mouse events
-// the helper posted (checks/event-tap.swift) and Dry/Wet Mix, read over OSC. A refused command
-// posts nothing and leaves the value as it was. Each command first reaches the editor, under
+// the helper posted (checks/event-tap.swift) and Dry/Wet Mix, read over OSC, a drag's waited
+// for up to 2 s. A refused command posts nothing and leaves the value as it was. Each command first reaches the editor, under
 // harness-computer-use's border too, which the guard skips; then it is refused for a window
 // of another app over the point (checks/pointer-target.swift), or one that comes over it
 // during the hover, the helper suspended by the tap at the hover's first move until that
@@ -68,6 +68,10 @@ const VALUE_TOLERANCE = 0.0005;
 const DRAG = [10, 0];
 // How long the tap has to report the helper's events after the helper has ended.
 const EVENT_WAIT_MS = 300;
+// How long a drag's value has to read back over OSC once the helper has ended, and how often
+// it is read. It took under 0.1 s on a quiet Mac and about 1 s on a busy one (live-notes.md).
+const VALUE_WAIT_MS = 2000;
+const VALUE_EVERY_MS = 50;
 // How long Notification Center takes to cover the screen once a notification is posted, and
 // how often one is posted to keep it covered. Each keeps the cover up about 5.3 s
 // (live-notes.md).
@@ -510,6 +514,15 @@ async function findEditor(plugin) {
   return { title: plugin.title, window: found.id, ...found.editor };
 }
 
+// Reads a value with `read` until it is within VALUE_TOLERANCE of `wanted`, for `ms` at most,
+// and resolves with the last value read.
+async function valueOnceNear(read, wanted, ms = VALUE_WAIT_MS, every = VALUE_EVERY_MS) {
+  for (const deadline = Date.now() + ms; ; await sleep(every)) {
+    const value = await read();
+    if (Math.abs(value - wanted) <= VALUE_TOLERANCE || Date.now() > deadline) return value;
+  }
+}
+
 const near = (a, b) => Math.abs(a - b) < 0.01;
 // What the helper must have posted, by type and point; moves apart from "moves".
 function expectedEvents(kind, the) {
@@ -550,9 +563,12 @@ async function failures(test, command, rig) {
   } finally {
     if (undo) undone = await undo();
   }
-  const value = (await rig.live.query("/live/device/get/parameter/value", rig.track, rig.device, rig.parameter))[3];
   const kind = typeof test.events === "function" ? test.events(command) : test.events;
   const wanted = typeof test.value === "function" ? test.value(command) : test.value;
+  const read = async () => (await rig.live.query("/live/device/get/parameter/value", rig.track, rig.device, rig.parameter))[3];
+  // A drag's value is waited for, so that it has come before the next case sets the slider
+  // back; any other is read once.
+  const value = wanted === "dragged" ? await valueOnceNear(read, DRAGGED_TO) : await read();
   const posted = kind === "moves" ? the.posted : the.posted.filter((event) => event.type !== "move");
   const expected = expectedEvents(kind, the);
   return [
@@ -629,7 +645,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { valueOnceNear };

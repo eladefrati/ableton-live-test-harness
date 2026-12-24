@@ -277,7 +277,13 @@ text.
     the window, 0.24 s for the hover and its two moves, 0.07 s from the press to the drag
     event, 0.05 s from there to the release, and 0.10 s after the release
 
-  The parameter's new value read back over OSC 22 to 81 ms after the call returned. With Live
+  The parameter's new value read back over OSC 22 to 81 ms after the call returned. On the
+  same Mac it read back 459 to 1031 ms after the helper had ended, in 8 drags, while the
+  capture daemon (`replayd`) still fed 17 screen recordings whose programs had gone, a video
+  encoder ran at a third to a half of a core, and OSC round trips took 130 to 265 ms (load
+  average 24 to 45; macOS 26.7.3). A value read 300 ms after the helper was then the old
+  one, and came after the next thing had set the slider back. `checks/editor-guards.js`
+  waits up to 2 s for a drag's value. With Live
   not in front, a drag took 3.43 s, 2.55 s of it in nine `osascript` runs. With 24 busy loops
   running, the median of 5 drags was 2.96 s (2.82 to 4.90). One script, or the helper, for the
   wake and the front checks would shorten a drag, and so would leaving out the first read of
