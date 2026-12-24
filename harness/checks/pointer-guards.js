@@ -4,7 +4,9 @@
 // Checks what device-ui.swift posts and what it refuses, and what Stop on the pill of
 // computer-use-overlay.swift and its stop key (ADR-0017) do, with real mouse events and no
 // Live. Each case shows a window of its own (checks/pointer-target.swift, which prints the
-// mouse events it receives, pointer moves included, and when). The case runs the helper
+// mouse events it receives, pointer moves included, and when, having brought the pointer into
+// itself first, so that it gets the first move of the helper's hover too). The case runs the
+// helper
 // against that window, from a run of the check's own and with a click token as a run's
 // helpers have. It then compares the helper's exit status and error with the events the
 // window received. The helper's click and drag at a window are run. Its click-editor and
@@ -170,6 +172,11 @@ const PILL_TITLE = "harness-computer-use pill";
 const OVERLAY_TITLE = "harness-computer-use overlay";
 // Where the target shows: [x, y, w, h] in points from the screen's top left.
 const RECT = [400, 200, 400, 300];
+// A target's options with the one that brings the pointer into it before a case starts. A
+// window gets no move event for the move that brings the pointer in, so a hover from outside
+// would have its first move go unreported (pointer-target.swift). Not for a target under
+// another window, which the pointer can't be brought into.
+const fromInside = (options) => (options[0] === "--under" ? options : [...options, "--pointer-inside"]);
 // How long the target has to report an event after the helper has ended.
 const EVENT_WAIT_MS = 300;
 // How long Notification Center takes to cover the screen once a notification is posted.
@@ -1541,7 +1548,7 @@ async function heldModifiersFailures(binaries, held, command) {
   fs.mkdirSync(FOLDER, { recursive: true });
   fs.writeFileSync(TOKEN, "");
   const run = startRun(binaries.helper);
-  const target = await showTarget(binaries.target, RECT);
+  const target = await showTarget(binaries.target, fromInside(RECT));
   const [x, y] = [target.x + target.w / 2, target.y + target.h / 2];
   const same = (names, wanted) => [...names].sort().join() === [...wanted].sort().join();
   let printed = [];
@@ -1665,7 +1672,7 @@ async function failures(test, binaries) {
       lost.catch(() => {});
       return lost;
     };
-    const target = await showTarget(binaries.target, test.target);
+    const target = await showTarget(binaries.target, fromInside(test.target));
     const [x, y] = [target.x + target.w / 2, target.y + target.h / 2];
     // A run stopped before its helper starts is stopped once the target shows, not before.
     // The target waits for a notification's cover to go, which can take longer than the

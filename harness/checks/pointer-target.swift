@@ -3,7 +3,7 @@
 //
 //   pointer-target <x> <y> <w> <h> [--cover] [--return] [--stop <file>] [--stop-at-drag <file>]
 //                  [--stop-after-click <file>] [--signal <name>] [--signal-at-drag <name>]
-//                  [--signal-parent <name>] [--freeze move|down]
+//                  [--signal-parent <name>] [--freeze move|down] [--pointer-inside]
 //                                     at that rectangle, in points from the screen's top left
 //   pointer-target --under <title>    at the rectangle of the window of that title, under it
 //
@@ -32,6 +32,11 @@
 // pointer move a process posted (move) or when the button goes down (down). It prints
 // {"frozen": <that process's id>} after the event's line, for the check to let the process
 // go on (SIGCONT).
+// With --pointer-inside it brings the pointer into the panel, with one pointer move to the
+// panel's centre, before it prints the panel's line, unless the pointer is there already. A
+// window gets no move event for the move that brings the pointer into it, so a hover that
+// starts outside the panel would have its first move go unreported, and --cover and --freeze
+// move would act at its second.
 //
 // SIGTERM ends it, and so does the end of the process that started it. A process it
 // suspended is then let go on. If the left button is held then, it posts the button up first
@@ -64,6 +69,8 @@ final class Pad: NSView {
     var onDown: ((CGEvent) -> Void)?
     var onDrag: ((CGEvent) -> Void)?
     var onUp: (() -> Void)?
+    // Whether the pointer has come into the view since it was shown.
+    var entered = false
     var returnsPointer = false
     var pressed = CGPoint.zero
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -81,6 +88,7 @@ final class Pad: NSView {
         report("up", event)
         onUp?()
     }
+    override func mouseEntered(with event: NSEvent) { entered = true }
     override func mouseMoved(with event: NSEvent) {
         report("move", event)
         onFirstMove?()
@@ -115,7 +123,7 @@ func showPanel(_ rect: CGRect) -> (Panel, Pad) {
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
     let pad = Pad(frame: NSRect(origin: .zero, size: rect.size))
     // A window that isn't key gets the pointer's moves only through a tracking area.
-    pad.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: pad))
+    pad.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: pad))
     panel.contentView = pad
     panel.orderFrontRegardless()
     return (panel, pad)
@@ -182,14 +190,14 @@ func freeze(_ posted: CGEvent) {
     frozen = poster
     printJSON(["frozen": Int(poster)])
 }
-let (cover, returnsPointer) = (flag("--cover"), flag("--return"))
+let (cover, returnsPointer, pointerInside) = (flag("--cover"), flag("--return"), flag("--pointer-inside"))
 let rect: CGRect
 if options.count == 2, options[0] == "--under" {
     rect = windowTitled(options[1])
 } else {
     let numbers = options.compactMap { Double($0) }
     guard options.count == 4, numbers.count == 4
-    else { fail("usage: pointer-target <x> <y> <w> <h> [--cover] [--return] [--stop <file>] [--stop-at-drag <file>] [--stop-after-click <file>] [--signal <name>] [--signal-at-drag <name>] [--signal-parent <name>] [--freeze move|down] | --under <title>") }
+    else { fail("usage: pointer-target <x> <y> <w> <h> [--cover] [--return] [--stop <file>] [--stop-at-drag <file>] [--stop-after-click <file>] [--signal <name>] [--signal-at-drag <name>] [--signal-parent <name>] [--freeze move|down] [--pointer-inside] | --under <title>") }
     rect = CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3])
 }
 
@@ -233,6 +241,10 @@ func isNotificationCover(_ window: [String: Any]) -> Bool {
 // Longer than a banner shows.
 let COVER_WAIT_SECONDS = 15.0
 let started = Date()
+// How long the pointer has to come into the panel once the move that brings it there is
+// posted, and when that was.
+let ENTER_WAIT_SECONDS = 2.0
+var broughtInside: Date?
 // The window server lists the panel only once the run loop below has run: 50 to 70 ms after
 // it was ordered front, and a click posted before that went to the window under it.
 Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { timer in
@@ -240,6 +252,16 @@ Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { timer in
     guard list.contains(where: { $0[kCGWindowNumber as String] as? Int == panel.windowNumber }) else { return }
     if list.contains(where: isNotificationCover) {
         if Date().timeIntervalSince(started) > COVER_WAIT_SECONDS { fail("A notification has covered the screen for \(Int(COVER_WAIT_SECONDS)) s") }
+        return
+    }
+    if pointerInside, !pad.entered, !rect.contains(CGEvent(source: nil)?.location ?? .zero) || broughtInside != nil {
+        if let broughtInside {
+            if Date().timeIntervalSince(broughtInside) > ENTER_WAIT_SECONDS { fail("The pointer didn't come into the panel within \(Int(ENTER_WAIT_SECONDS)) s of the move that brings it there") }
+        } else {
+            CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: .mouseMoved,
+                    mouseCursorPosition: CGPoint(x: rect.midX, y: rect.midY), mouseButton: .left)?.post(tap: .cghidEventTap)
+            broughtInside = Date()
+        }
         return
     }
     timer.invalidate()
