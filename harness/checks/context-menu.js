@@ -156,6 +156,23 @@ const noMenuLeft = async (rig) => ((await opened(rig)).length ? ["a window the c
 // The promise's error message, or null if it resolved.
 const rejection = (promise) => promise.then(() => null, (error) => error.message);
 
+// When contextMenu's hold of an open menu begins: it has found the menu then, and hands it to
+// the helper's close-menu, which `editor` is watched for. { begun, restore }: `begun` resolves
+// at that call, and `restore` ends the watch.
+function holdBegun(editor) {
+  const { system } = editor;
+  const closeMenu = system.closeMenu;
+  const restore = () => { system.closeMenu = closeMenu; };
+  const begun = new Promise((resolve) => {
+    system.closeMenu = (...args) => {
+      restore();
+      resolve();
+      return closeMenu(...args);
+    };
+  });
+  return { begun, restore };
+}
+
 async function bringForward(id) {
   await mac.osascript(`tell application id "${id}" to activate`);
   if (!(await until(async () => (await mac.frontmostApp().catch(() => "")) === id, 3000))) throw new Error(`${id} didn't come to the front`);
@@ -282,12 +299,17 @@ const CASES = [
     async run(rig) {
       const before = await read(rig);
       const set = await setState(rig);
+      const hold = holdBegun(rig.editor);
       const held = rejection(rig.editor.contextMenu("Menu", { hold: 3000 }));
       let error, front;
       try {
-        if (!(await until(async () => (await opened(rig)).length > 0, 2 * MENU_WAIT_MS))) return ["no window opened", await held].filter(Boolean);
+        // The other app comes forward once the hold has begun. As soon as the menu was on
+        // screen was too early: contextMenu hadn't looked for the menu yet, and threw that
+        // none had opened (live-notes.md).
+        if (!(await Promise.race([hold.begun.then(() => true), held.then(() => false)]))) return [`contextMenu ended before its hold began: ${await held}`];
         await bringForward(OTHER_APP);
       } finally {
+        hold.restore();
         error = await held;
         front = await mac.isFrontmost();
         await mac.activate();

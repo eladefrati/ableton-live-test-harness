@@ -412,6 +412,14 @@ per point, on a plain Cocoa view that calls `popUpContextMenu` from its right mo
   the screen all the same, and `close-menu` said that it isn't open. Once Live ran again it
   had no menu, and no row was picked. So `close-menu`'s refusal for Live not frontmost
   wasn't seen in Live.
+- The menu is on screen before `contextMenu` looks for it: it opens at the right-click's
+  press, and the helper's call returns only after the release and the 100 ms it waits after
+  it. On an Apple-silicon Mac a window list read every 0.3 s showed the menu 57 to 120 ms
+  before that call had returned. Another app brought to the front then closed the menu
+  before `contextMenu` had looked, and `contextMenu` with `hold` threw "No menu opened", in
+  4 of 5 runs of `checks/context-menu.js`, which brought the app forward as soon as it saw
+  the menu. The check now brings it forward once the hold has begun, and that case passed
+  6 runs of 6 (Live 13.0b32, macOS 26.7.2, load average 9 to 13 before, 4 to 6 after).
 
 ### File drags out of a plug-in's window
 
