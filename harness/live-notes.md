@@ -29,26 +29,31 @@ Live does something unexpected.
   retries a failed start for 15 s.
 - While Live starts, AbletonOSC can answer while the LOM still reports a dialog with no
   message. The dialog is gone a second later. `relaunch.js` waits for it to go.
-- With an update downloaded, Live's log says "WebConnector: auto-update ready". About a second
-  after that Live quit, its updater, a process named `Ableton Swapper`, swapped the app for the
-  updated copy beside it, and ran for 4 s, nearly all of it deleting the old app
-  (`Swapper.txt` in the preferences folder; Live 13.0b31, macOS 26.7.2, Apple silicon). A Live
-  started while a process of that name runs stops at "There is an automatic update of Live
-  currently in progress. Press OK to close this dialog and then wait a few moments before
-  trying to restart Live again." It stays there after the process has ended. AbletonOSC
-  doesn't answer, Accessibility lists no window, and Live writes nothing to its log. Only the
-  window list shows it (untitled, 260 x 256 points), and a capture of it reads well. A quit
-  sent to that Live did nothing for 10 s, so `relaunch.js` killed it, and the next start was a
-  normal one (Live 13.0b32, with a stand-in process of that name, not a real update).
-  `relaunch.js` waits before the start until no such process runs, up to 60 s, and then fails
-  without starting Live. The updater starts about a second after Live has quit, so
-  `relaunch.js` also waits while `Ableton Web Connector`, which starts it, runs with a copy
-  named `.<Live's app name>_updated.app` beside the app. That part rests on one update's logs
-  and on unit tests, not on an update watched as it ran. The copy alone doesn't mean an
-  update: one was found with no update running. If the updater runs while the new Live doesn't
-  answer, `relaunch.js` reads Live's windows for that message while it goes on asking Live
-  (`window-text.js`). A read that takes over 30 s is ended with all it started, and tried again.
-  With a `screencapture` that never returned, `relaunch.js` ended at its 90 s with that reason.
+- With an update ready, Live's log says "WebConnector: auto-update ready". Once that Live has
+  quit, `Ableton Web Connector`, a program inside the app, starts the updater, a process named
+  `Ableton Swapper`, and ends. The updater swaps the app for the updated copy beside it
+  (`.<Live's app name>_updated.app`) and deletes the old app, which takes nearly all of its
+  time. In one Mac's logs (`Swapper.txt` and `wc.log` in the preferences folders, Live 12.0 to
+  13.0b32) it ran 45 times. Most runs took 2 to 5 s, and the longest that finished took 15 s.
+  Two gave up because Live was running, one of them after 40 minutes, and after the other the
+  updated copy stayed beside the app. The connector also runs for about the first 11 s of every
+  Live, with no update. In 82 quits while it ran, it ended 4.3 s after the quit at the latest.
+- A Live started while a process named `Ableton Swapper` runs stops at "There is an automatic
+  update of Live currently in progress. Press OK to close this dialog and then wait a few
+  moments before trying to restart Live again." It stays there after the process has ended.
+  AbletonOSC doesn't answer, Accessibility lists no window, and Live writes nothing to its log.
+  Only the window list shows it (untitled, 260 x 256 points), and a capture of it reads well. A
+  quit sent to that Live did nothing for 10 s, so `relaunch.js` killed it, and the next start
+  was a normal one (Live 13.0b32, macOS 26.7.2, Apple silicon, with a stand-in process of that
+  name, not a real update).
+  `relaunch.js` waits before the start until no updater runs, up to 60 s, and then fails
+  without starting Live. If the Live it quit had logged an update as ready in that session, it
+  also waits for that Live's connector to start the updater, for up to 10 s. Without that line
+  and with no updater running it doesn't wait, so a copy an earlier update left doesn't matter.
+  If the updater runs while the new Live doesn't answer, `relaunch.js` reads Live's windows for
+  that message while it goes on asking Live (`window-text.js`). A read that takes over 30 s is
+  ended with all it started, and tried again. With a `screencapture` that never returned,
+  `relaunch.js` ended at its 90 s with that reason.
 - Ending `swiftc` part way, by SIGTERM or SIGKILL, left the compiler it had started running
   (macOS 26.7.2). `window-text.js` ends its reader's whole process group.
 - After File > New Live Set (`clickMenu`) with unsaved changes, the LOM can't read or press
