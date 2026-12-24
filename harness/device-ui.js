@@ -867,16 +867,21 @@ function dragHold(options) {
 }
 
 // Max's own controls that ignore a drag until it is DRAG_STARTS_AT points from the press, in a
-// straight line (measured in Live, live-notes.md). A live.slider isn't one, since the press
-// alone sets it. A build's other controls, such as a view drawn by a script, and points given
-// as controls may answer a drag of 1 point.
+// straight line, and then turn with its vertical part only (measured in Live, live-notes.md).
+// A live.slider isn't one, since the press alone sets it. A build's other controls, such as a
+// view drawn by a script, and points given as controls may answer a drag of 1 point, or one
+// straight sideways.
 const STARTS_LATE = ["live.numbox", "live.dial"];
 const DRAG_STARTS_AT = 4;
 
 // Refuses, before anything moves, a drag that `control` would ignore: [dx, dy], and the held
-// second move in `hold` (dragHold), if there is one.
+// second move in `hold` (dragHold), if there is one. A drag with no vertical part in either
+// move is one.
 function refuseIgnoredDrag(control, [dx, dy], [, , thenX = 0, thenY = 0]) {
   if (!STARTS_LATE.includes(control?.type)) return;
+  if (dy === 0 && thenY === 0) {
+    throw new DeviceUiError(`${control.name} is a ${control.type}, which a drag with no vertical part doesn't turn. Not dragged`);
+  }
   if (Math.max(Math.hypot(dx, dy), Math.hypot(dx + thenX, dy + thenY)) >= DRAG_STARTS_AT) return;
   throw new DeviceUiError(`${control.name} is a ${control.type}, which ignores a drag that stays under ${DRAG_STARTS_AT} points from the press. Not dragged`);
 }

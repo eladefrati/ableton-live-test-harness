@@ -142,8 +142,10 @@ were measured on an Intel Mac, unless an entry says otherwise.
   way, and of 3 points one way and 2 the other, left them at their value. Drags of 4 points,
   and of 3 both ways, turned them, counted from the press point. So did a held drag of 2
   points and then 2 more. A drag straight sideways turned neither, at 10 points. `ui.drag`
-  refuses a drag that stays under 4 points from the press on these two, before the pointer
-  moves, when the controls come from a build. Points given as `controls` don't say what a
+  refuses a drag that stays under 4 points from the press on these two, and one with no
+  vertical part in its move or its held second move, before the pointer moves, when the
+  controls come from a build. A drag that goes further sideways than up or down isn't
+  refused, and wasn't measured. Points given as `controls` don't say what a
   control is. A `live.slider` isn't refused, since the press alone sets it to the point
   pressed. The movement of a drag under 4 points moved it no further. One of Live's own knobs
   turns one step for a drag of 1 point (Auto Filter's Dry/Wet).

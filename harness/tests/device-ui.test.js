@@ -993,6 +993,29 @@ test("a drag that stays under 4 points from the press is refused on a number box
   }
 });
 
+// Max's number box and dial turn with a drag's vertical part only (live-notes.md).
+test("a drag with no vertical part is refused on a number box and a dial, and not on a slider or another control", async () => {
+  const { box } = button("Button", [200, 70, 60, 20], "Button");
+  const build = (maxclass) => amxd(Buffer.from(JSON.stringify({ patcher: { boxes: [{ box: { ...box, maxclass } }] } }) + "\0"));
+  for (const maxclass of ["live.numbox", "live.dial"]) {
+    const system = fakeMachine();
+    const ui = await open(system, build(maxclass));
+    for (const [distance, options] of [[{ right: 10 }], [{ right: -4 }], [{ right: 5 }, { hold: 200, then: { right: 5 } }],
+      [{ right: 10 }, { after: { click: "Button Two", ms: 150 } }]]) {
+      await assert.rejects(ui.drag("Button", distance, options), (error) => error instanceof DeviceUiError
+        && error.message === `Button is a ${maxclass}, which a drag with no vertical part doesn't turn. Not dragged`);
+    }
+    assert.deepEqual(system.calls, []);
+    for (const [distance, options] of [[{ right: 10, up: 1 }], [{ right: 5 }, { hold: 200, then: { right: 5, up: -4 } }]]) await ui.drag("Button", distance, options);
+    assert.equal(system.calls.filter((call) => call[0] === "drag").length, 2);
+  }
+  for (const maxclass of ["live.slider", "live.text"]) {
+    const system = fakeMachine();
+    await (await open(system, build(maxclass))).drag("Button", { right: 10 });
+    assert.equal(system.calls.filter((call) => call[0] === "drag").length, 1);
+  }
+});
+
 test("a held drag goes to the helper as one drag with its hold and its second move, up as negative dy (ADR-0021)", async () => {
   const system = fakeMachine();
   const ui = await open(system);
