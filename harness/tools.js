@@ -55,14 +55,15 @@ async function helperBinary(source, cache = HELPER_CACHE) {
   const name = path.basename(source, ".swift");
   const binary = path.join(cache, `${name}-${hash}`);
   if (marked.has(binary) ? fs.existsSync(binary) : markUsed(binary)) return binary;
-  // xcode-select fails without developer tools; swiftc would open the install dialog.
+  // The source goes by its file name in what this function says, here and below, since that can
+  // end up in a check's run log, which a project commits. xcode-select fails without developer
+  // tools; swiftc would open the install dialog.
   await run("xcode-select", ["-p"]).catch(() => {
-    throw new Error(`Building ${source} needs Xcode or the Command Line Tools (xcode-select --install)`);
+    throw new Error(`Building ${path.basename(source)} needs Xcode or the Command Line Tools (xcode-select --install)`);
   });
   fs.mkdirSync(cache, { recursive: true });
   const partial = `${binary}.${process.pid}.${Date.now()}`;
-  // The compiler names the source by its whole path. What it said can end up in a check's run
-  // log, which a project commits, so the source goes by its file name.
+  // The compiler names the source by its whole path.
   const byFileName = (text) => text.replaceAll(path.dirname(source) + path.sep, "");
   try {
     await run("swiftc", ["-O", source, "-o", partial], {

@@ -145,6 +145,18 @@ test("a helper that can't be built is named with the compiler's first error, not
   assert.deepEqual(said, []);
 });
 
+test("a helper that needs building on a Mac without developer tools is named by its file name, not its path", async (t) => {
+  // An empty PATH, where xcode-select isn't found, stands in for a Mac without them.
+  const { PATH } = process.env;
+  t.after(() => { process.env.PATH = PATH; });
+  await withSource(t, async (write, cache) => {
+    const source = write('print("one")\n');
+    process.env.PATH = "";
+    await assert.rejects(helperBinary(source, cache),
+      { message: "Building one.swift needs Xcode or the Command Line Tools (xcode-select --install)" });
+  });
+});
+
 test("a build that another process deletes as this process first finds it is built again",
   { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tools-test-"));
