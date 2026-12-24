@@ -433,9 +433,7 @@ const CASES = [
   // Just after the display wakes, loginwindow keeps a window over the whole screen for up to
   // about a second after the session's lock flag has cleared (live-notes.md). The helper waits
   // for it to go as it waits for the flag, UNLOCK_WAIT_MS in all, and leaves one still there
-  // to the guard of the point. The first of these two cases passes too with a helper that is
-  // slow to start and doesn't wait, as a program is the first time it runs; the second fails
-  // with one.
+  // to the guard of the point.
   {
     name: "a window of loginwindow's over the screen that goes 2 s after the helper starts: the helper waits for it to go, and the click reaches the target",
     target: RECT,

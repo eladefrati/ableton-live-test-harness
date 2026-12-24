@@ -512,7 +512,10 @@ JUCE says the mouse was dragged (ADR-0025).
   run, the overlay no longer gives up on its windows. It stays, says `shown` if they come
   after all, kills the run 10 s after Stop and says that the run was ended (seen with a copy
   of the overlay built to show its pill alone, which `harness/checks/pointer-guards.js`
-  makes; macOS 26.7.3, Intel). After a Stop that removed the token, an overlay whose pill
+  makes, started by the check over a run of its own; macOS 26.7.3, Intel). A run of
+  `device-ui.js` that answers takes the signal as Stop, and ends an overlay that hasn't said
+  `shown` 5 s after starting it, so there the kill is left for a run held up through those
+  10 s, which wasn't staged. After a Stop that removed the token, an overlay whose pill
   isn't listed still ends with status 1 after its two seconds.
 - `harness/computer-use-overlay.swift` refuses a process id of 0 or below. Stop's last
   resort signals that id. For `kill`, 0 means the caller's own process group, and -1 means
