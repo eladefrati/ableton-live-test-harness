@@ -722,24 +722,33 @@ test("captureWindow throws DeviceUiError naming the file when its folder is miss
   assert.deepEqual(used.filter((at) => fs.existsSync(at)), []);
 }));
 
-test("captureWindow saves to a file on another volume than the harness's temp folder, by a copy beside the file that is renamed over it", () => inTempFolder(async (folder) => {
+test("captureWindow saves to a file on another volume than the harness's temp folder, by a copy beside the file, hidden and not named as a picture, that is renamed over it", () => inTempFolder(async (folder) => {
   const { captureWindow } = require("../device-ui.js");
   const file = path.join(folder, "live.png");
   fs.writeFileSync(file, "old");
-  const rename = fs.renameSync;
-  const renamed = [];
+  const [rename, copy] = [fs.renameSync, fs.copyFileSync];
+  const [renamed, copied] = [[], []];
   // The first rename, from the temp folder, fails as one across volumes does.
   fs.renameSync = (from, to) => {
     renamed.push([path.dirname(from) === folder, to]);
     if (renamed.length === 1) throw Object.assign(new Error("EXDEV: cross-device link not permitted"), { code: "EXDEV" });
     return rename(from, to);
   };
+  fs.copyFileSync = (from, to) => {
+    copied.push(to);
+    return copy(from, to);
+  };
   try {
     await captureWindow(file, {}, captureSystem());
   } finally {
-    fs.renameSync = rename;
+    [fs.renameSync, fs.copyFileSync] = [rename, copy];
   }
   assert.deepEqual(renamed, [[false, file], [true, file]]);
+  // What a run killed during the copy would leave: beside the file, since only a rename on
+  // the file's own volume replaces it whole, but hidden, and no .png.
+  assert.equal(copied.length, 1);
+  assert.equal(path.dirname(copied[0]), folder);
+  assert.match(path.basename(copied[0]), /^\.live\.png\.capturing-[0-9a-f]{8}$/);
   assert.equal(fs.readFileSync(file, "utf8"), "window 7");
   assert.deepEqual(fs.readdirSync(folder), ["live.png"]);
 }));

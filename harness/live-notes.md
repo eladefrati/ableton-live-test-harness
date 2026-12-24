@@ -757,9 +757,12 @@ JUCE says the mouse was dragged (ADR-0025).
   `screencapture` ran left `<name>-capturing-<random>.png` beside the path it was given in 1
   of 4 runs, when the capture was written there; written in the temp folder, a killed run's
   capture stays in that folder, which `relaunch.js` and `quit.js` empty. For a file on
-  another volume than the temp folder, the finished capture is copied beside the file under
-  that name and renamed over it, and a run killed during the copy can still leave it (macOS
-  26.7.2). `startCapture` makes a missing folder first, for `cli.js capture`,
+  another volume than the temp folder, where the move fails with `EXDEV`, the finished
+  capture is copied beside the file as `.<file's name>.capturing-<random>` and renamed over
+  it: a capture to an APFS disk image, made with a stand-in for `screencapture`, left the
+  whole file and nothing else in its folder. A run killed during that copy can still leave
+  the copy, hidden and not named as a picture; that wasn't made to happen (macOS 26.7.2).
+  `startCapture` makes a missing folder first, for `cli.js capture`,
   `plugin-window`, `video`, and `video-frame` alike, and a capture that then fails deletes the
   folders made for it, unless something is in them, such as the part of a video that was
   recorded. A folder that another capture of the same process is being saved to stays, and

@@ -916,8 +916,10 @@ async function liveMainWindow(system = machine) {
 }
 
 // Moves a finished capture, `from`, to `file`, replacing a file there. On another volume than
-// `from`, which a rename can't cross, it is first copied beside `file` under a random name,
-// then renamed over it, so `file` is never part of a picture.
+// `from`, which a rename can't cross, it is first copied beside `file`, then renamed over it,
+// so `file` is never part of a picture. The copy is `.<file's name>.capturing-<random>`:
+// hidden and no .png, so that what a run killed during the copy leaves isn't taken for a
+// picture.
 function moveCapture(from, file) {
   try {
     fs.renameSync(from, file);
@@ -926,7 +928,7 @@ function moveCapture(from, file) {
     if (error.code !== "EXDEV") throw error;
   }
   const random = crypto.randomBytes(4).toString("hex");
-  const beside = path.join(path.dirname(file), `${path.basename(file, path.extname(file))}-capturing-${random}.png`);
+  const beside = path.join(path.dirname(file), `.${path.basename(file)}.capturing-${random}`);
   try {
     fs.copyFileSync(from, beside);
     fs.renameSync(beside, file);
