@@ -107,8 +107,8 @@ async function node(args, line, { detached = false } = {}) {
 
 // Runs `fn`, which captures, and adds to what it resolves with, or to its error, how many
 // captures macOS was told had started meanwhile and how many of those had stopped. One it isn't
-// told of stays on a list of its own, and makes every later capture slower until the Mac
-// restarts (live-notes.md), so fewer stops than starts is a failure.
+// told of stays on a list of its own, and makes every later capture slower until its recording
+// service is ended (live-notes.md), so fewer stops than starts is a failure.
 async function allStopped(fn) {
   const log = spawn("/usr/bin/log", ["stream", "--level", "info", "--style", "compact", "--predicate",
     'process == "replayd" AND eventMessage CONTAINS "updateScreenCaptureDidStart"'], { stdio: ["ignore", "pipe", "ignore"] });
