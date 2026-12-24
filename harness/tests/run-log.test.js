@@ -3,17 +3,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync, execFileSync } = require("node:child_process");
 const { checkLocation, machineLabel } = require("../run-log.js");
+const { tempFolder } = require("./temp-folder.js");
 
 const RUN_LOG = path.join(__dirname, "..", "run-log.js");
 const LIVE = path.join(__dirname, "..", "live.js");
 
 function repoWith(t, relative, source) {
-  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "run-log-")));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const repo = fs.realpathSync(tempFolder(t));
   const script = path.join(repo, relative);
   fs.mkdirSync(path.dirname(script), { recursive: true });
   fs.writeFileSync(script, source);
@@ -44,8 +43,7 @@ test("checkLocation finds the repo and the name inside tests/live", () => {
 });
 
 test("machineLabel names the remote Mac remote and any other machine local", (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "run-log-local-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t);
   const file = path.join(folder, "local.json");
   fs.writeFileSync(file, JSON.stringify({ remote: "user@second-mac" }));
   assert.equal(machineLabel("second-mac", file), "remote");

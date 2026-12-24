@@ -3,16 +3,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { openMidiPort, MidiError, PORT } = require("../midi.js");
+const { tempFolder } = require("./temp-folder.js");
 
 // A stand-in for the MIDI helper: a Node script, run by Node, that saves its arguments and
 // every line it reads beside itself, and then does what `body` says with each line.
 function fakeHelper(t, body) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "midi-test-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t);
   const file = path.join(folder, "helper.js");
   const lines = path.join(folder, "lines");
   fs.writeFileSync(file, `const fs = require("node:fs");

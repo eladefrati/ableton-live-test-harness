@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { run, helperBinary, escapeXml } = require("../tools.js");
 const { hasDeveloperTools } = require("./developer-tools.js");
+const { tempFolder } = require("./temp-folder.js");
 
 test("run resolves with stdout, taking arguments that aren't strings", async () => {
   assert.equal(await run("/bin/echo", ["a b", 3]), "a b 3\n");
@@ -103,8 +104,7 @@ test("a new build of a helper deletes that helper's other builds no process has 
 // Runs `body` with a cache folder and a function that writes a Swift source beside it, and
 // resolves with what was said on stderr meanwhile.
 async function withSource(t, body) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tools-test-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t);
   const source = path.join(folder, "one.swift");
   const error = console.error;
   const said = [];
@@ -159,8 +159,7 @@ test("a helper that needs building on a Mac without developer tools is named by 
 
 test("a build that another process deletes as this process first finds it is built again",
   { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "tools-test-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t);
   const cache = path.join(folder, "cache");
   const source = path.join(folder, "one.swift");
   fs.writeFileSync(source, 'print("one")\n');

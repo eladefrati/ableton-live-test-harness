@@ -4,11 +4,11 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
 const { Live } = require("../live.js");
 const { encode, decode } = require("../osc.js");
+const { tempFolder } = require("./temp-folder.js");
 
 test("warmUp creates and deletes an audio and a MIDI track, waiting past the client's timeout", async () => {
   // A fake AbletonOSC whose first track creation holds it for 500 ms, as Live does when the
@@ -106,8 +106,7 @@ test("chooseLive refuses to guess between Lives, or with none installed, and say
 });
 
 test("readApp reads app from local.json, null with no file or no key, and refuses a broken file", (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "relaunch-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t);
   const file = path.join(folder, "local.json");
   assert.equal(readApp(file), null);
   fs.writeFileSync(file, JSON.stringify({ clickHost: "click-mac" }));
@@ -119,8 +118,7 @@ test("readApp reads app from local.json, null with no file or no key, and refuse
 });
 
 test("installedLives lists only the Ableton Live apps in a folder", (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "relaunch-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t);
   for (const name of ["Ableton Live 12 Suite.app", "Ableton Live 12 Standard.app", "Max.app", "Ableton Live 12 Suite.txt"]) fs.mkdirSync(path.join(folder, name));
   assert.deepEqual(installedLives(folder), [path.join(folder, "Ableton Live 12 Standard.app"), path.join(folder, "Ableton Live 12 Suite.app")]);
 });

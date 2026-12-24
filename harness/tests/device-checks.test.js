@@ -3,14 +3,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { latestBuild, chooseBuild, placesProblem, straddleProblem, buildScript, clipNotes, commandLine, runOptions, run } = require("../device-checks.js");
+const { tempFolder } = require("./temp-folder.js");
 
 // A temp folder holding empty files named `names`, removed when the test `t` ends.
 function folder(t, names) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "device-checks-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tempFolder(t);
   for (const name of names) fs.writeFileSync(path.join(dir, name), "");
   return dir;
 }

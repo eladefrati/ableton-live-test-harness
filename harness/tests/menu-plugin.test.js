@@ -4,18 +4,11 @@ const { execFileSync } = require("node:child_process");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { componentsNamed } = require("../plugin.js");
 const { hasDeveloperTools } = require("./developer-tools.js");
 const { NAME, MAKER, CODES, BUNDLE, BUNDLE_ID, infoPlist, isMenuPlugin, build, install, remove } = require("../checks/menu-plugin.js");
-
-// A Components folder of the test's own, deleted after it.
-function componentsFolder(t) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "menu-plugin-test-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-  return folder;
-}
+const { tempFolder } = require("./temp-folder.js");
 
 // A stand-in for the build: a bundle holding only the plug-in's Info.plist and `mark`.
 const builds = (mark, made = []) => async (folder) => {
@@ -29,7 +22,7 @@ const builds = (mark, made = []) => async (folder) => {
 const markOf = (components) => fs.readFileSync(path.join(components, BUNDLE, "Contents", "mark"), "utf8");
 
 test("install puts the built bundle in the Components folder, which it makes, and deletes the folder it built in", async (t) => {
-  const components = path.join(componentsFolder(t), "Components");
+  const components = path.join(tempFolder(t), "Components");
   const made = [];
   const bundle = await install({ components, make: builds("first", made) });
   assert.equal(bundle, path.join(components, BUNDLE));
@@ -39,14 +32,14 @@ test("install puts the built bundle in the Components folder, which it makes, an
 });
 
 test("install replaces a bundle of the plug-in that an earlier run left", async (t) => {
-  const components = componentsFolder(t);
+  const components = tempFolder(t);
   await install({ components, make: builds("left") });
   await install({ components, make: builds("new") });
   assert.equal(markOf(components), "new");
 });
 
 test("install refuses a bundle at its path that isn't the plug-in's, building nothing and leaving it", async (t) => {
-  const components = componentsFolder(t);
+  const components = tempFolder(t);
   const other = path.join(components, BUNDLE, "Contents");
   fs.mkdirSync(other, { recursive: true });
   fs.writeFileSync(path.join(other, "Info.plist"), infoPlist().replace(BUNDLE_ID, "com.example.other"));
@@ -57,7 +50,7 @@ test("install refuses a bundle at its path that isn't the plug-in's, building no
 });
 
 test("an install whose build fails leaves the bundle an earlier run left, and no folder it built in", async (t) => {
-  const components = componentsFolder(t);
+  const components = tempFolder(t);
   await install({ components, make: builds("left") });
   let folder;
   await assert.rejects(install({ components, make: async (given) => { folder = given; throw new Error("no compiler"); } }), /no compiler/);
@@ -66,7 +59,7 @@ test("an install whose build fails leaves the bundle an earlier run left, and no
 });
 
 test("an install whose copy is cut short leaves the bundle an earlier run left, and nothing else in the Components folder", async (t) => {
-  const components = componentsFolder(t);
+  const components = tempFolder(t);
   await install({ components, make: builds("left") });
   // A file the copy can't read ends it part of the way through the bundle.
   const unreadable = async (folder) => {
@@ -81,7 +74,7 @@ test("an install whose copy is cut short leaves the bundle an earlier run left, 
 });
 
 test("install refuses a bundle put at its path during the build that isn't the plug-in's, leaving it", async (t) => {
-  const components = componentsFolder(t);
+  const components = tempFolder(t);
   const other = path.join(components, BUNDLE, "Contents");
   const meanwhile = async (folder) => {
     fs.mkdirSync(other, { recursive: true });
@@ -94,7 +87,7 @@ test("install refuses a bundle put at its path during the build that isn't the p
 });
 
 test("install and remove each delete the half copy that a run killed during its install left", async (t) => {
-  const components = componentsFolder(t);
+  const components = tempFolder(t);
   const half = path.join(components, `${BUNDLE}.installing`);
   fs.mkdirSync(path.join(half, "Contents"), { recursive: true });
   await install({ components, make: builds("new") });
@@ -108,7 +101,7 @@ test("install and remove each delete the half copy that a run killed during its 
 });
 
 test("remove deletes the installed plug-in and says so, and leaves anything else at its path", async (t) => {
-  const components = componentsFolder(t);
+  const components = tempFolder(t);
   assert.equal(remove({ components }), false);
   await install({ components, make: builds("first") });
   assert.equal(remove({ components }), true);
@@ -123,8 +116,7 @@ test("remove deletes the installed plug-in and says so, and leaves anything else
 // Builds the real plug-in with clang and swiftc.
 test("build makes a signed bundle that names one effect, Menu Plugin, and exports the factory function its Info.plist names",
   { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async (t) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "menu-plugin-test-"));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const folder = tempFolder(t);
   const bundle = await build(folder);
   const plist = path.join(bundle, "Contents", "Info.plist");
   const components = JSON.parse(execFileSync("plutil", ["-extract", "AudioComponents", "json", "-o", "-", plist], { encoding: "utf8" }));
