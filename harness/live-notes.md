@@ -724,6 +724,15 @@ JUCE says the mouse was dragged (ADR-0025).
   the click guard, which names it. With the display on, loginwindow had no window on screen
   (macOS 26.7.3, an Intel Mac whose screen doesn't lock; no window on screen with the display
   on also on macOS 26.7.2, Apple silicon, where the wakes weren't run).
+- With the display on, captures of Live's window by `screencapture -l` can be slow or fail while
+  macOS's `systemstatusd` uses a full core, as it did on and off for about an hour after a
+  burst of recordings. Four in a row took 6.7, 12.0, 11.4 and 11.4 s at a load average of about 8. At about 25 one
+  failed with "could not create image from window", and three plain ones seconds later took
+  1.0 s each (Live 13.0b32, macOS 26.7.2, Apple silicon).
+- `relaunch.js` can fail with "No reply to /live/song/get/num_tracks within 30000 ms" when macOS
+  stalls. `syspolicyd`, which checks new code, had all but stopped logging, and Live hung as it
+  loaded a library of a plug-in on the default MIDI track. New shells hung too, until
+  `syspolicyd` restarted about 10 minutes later (the same Live and Mac).
 - A Live started while the display slept never redrew its window. With the LOM at 2 tracks,
   captures of the window and of the whole screen showed the 1 track it opened with. Waking
   the display, bringing Live to the front, and resizing its window changed nothing. Started
