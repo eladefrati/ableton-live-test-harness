@@ -1498,15 +1498,15 @@ async function showKeyTarget(binary) {
   const child = spawn(binary, [], { stdio: ["ignore", "pipe", "inherit"] });
   const ended = new Promise((resolve) => child.on("exit", resolve));
   const got = [];
-  let front = null;
+  let saidFront;
+  const front = new Promise((resolve) => { saidFront = resolve; });
   readline.createInterface({ input: child.stdout }).on("line", (line) => {
     const said = JSON.parse(line);
-    if ("front" in said) front = said.front;
+    if ("front" in said) saidFront(said.front);
     else got.push(said);
   });
-  for (const deadline = Date.now() + END_WAIT_MS; front === null && Date.now() < deadline;) await sleep(20);
   return {
-    front,
+    front: await within(END_WAIT_MS, front),
     keys: (code, since = 0) => got.filter((key) => key.key === code && key.at > since).length,
     async end() {
       child.kill();

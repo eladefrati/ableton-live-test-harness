@@ -555,7 +555,11 @@ JUCE says the mouse was dragged (ADR-0025).
   or only as flags of the key. The app in front got the modifiers but not the key, also with
   a mouse button held down in its window and with secure input on. Claimed without the
   exclusive option by two programs, the key goes to both. Claimed against Spotlight's
-  Command-Space, it goes to the program and Spotlight. The overlay claims it exclusively. A
+  Command-Space, it goes to the program and Spotlight, whose window opened, and the same when
+  claimed exclusively: the exclusive option keeps out other programs' hot keys, not macOS's
+  own shortcuts (macOS 26.7.3, Intel). Those that use Space carry Control, Control-Option,
+  Command or Option, and Option-Command in the settings of two Macs (macOS 26.7, Intel and
+  Apple silicon), none the stop key's three modifiers. The overlay claims it exclusively. A
   second overlay's claim is refused (`eventHotKeyExistsErr`), its pill shows no key, and its
   Stop still stops its run. A program holding the key the ordinary way doesn't block the
   overlay and loses the key while the overlay holds it. A program holding it exclusively
@@ -564,8 +568,9 @@ JUCE says the mouse was dragged (ADR-0025).
   Live in front, the key doesn't start Live's transport. Pressed during the overlay's start,
   the key is taken before its windows show. Posting the whole chord about 800 times a second
   held up the start by seconds. A claimed plain Escape caught an Escape posted with no
-  modifiers. A real keyboard was not tried, nor whether a claimed Escape catches the Escape
-  the harness types through System Events.
+  modifiers, and the Escape that System Events types (`key code 53`), as the harness types
+  it: the program that claimed it got the press and the app in front got no key, where
+  unclaimed the app in front got it (macOS 26.7.3, Intel). A real keyboard was not tried.
 - A hot key takes a key only when the key's event carries exactly its modifiers. With the
   helper suspended while it held Shift and the button for a Shift-click, the keyboard read
   Shift held, and the stop key posted with Shift on its events, as a key pressed then would

@@ -6,9 +6,10 @@
 // Prints {"windows", "button", "texts"}: the titles of the overlay's windows on screen, as the
 // window server lists them, the label of the pill's button and the pill's texts, such as its
 // stop key, as Accessibility gives them. The label is null if the overlay shows no button,
-// and the texts are empty if it shows none; both are so if it doesn't answer within
-// ANSWER_SECONDS. A program answers Accessibility on its main thread, so one whose main
-// thread is held up gives none.
+// and the texts are empty if it shows none; both are so if it doesn't answer a request within
+// ANSWER_SECONDS, and it is then asked nothing more, so that the reading takes that long, not
+// that long for each request left. A program answers Accessibility on its main thread, so one
+// whose main thread is held up gives none.
 
 import ApplicationServices
 import Foundation
@@ -20,9 +21,16 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+// Whether the overlay has answered every request so far. One it couldn't complete, as one
+// that ran out of time, is the last it is sent.
+var answers = true
+
 func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    guard answers else { return nil }
     var value: AnyObject?
-    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    let result = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+    if result == .cannotComplete { answers = false }
+    return result == .success ? value : nil
 }
 
 func button(in element: AXUIElement, depth: Int) -> AXUIElement? {
