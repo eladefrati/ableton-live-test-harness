@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { execFile } = require("node:child_process");
 const { inHarnessTemp, emptyHarnessTemp, livePids, keepDisplayOn, MacError } = require("../macos.js");
 
 test("inHarnessTemp takes files inside the root only, through /var's link, and refuses what is missing", () => {
@@ -44,6 +45,31 @@ test("emptyHarnessTemp deletes every folder in the temp folder and says how many
     assert.equal(said.length, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a scratch folder goes as the process exits, on process.exit too, and a temp folder stays", async () => {
+  // A system temp folder of the test's own, which os.tmpdir() reads from TMPDIR.
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "harness-test-"));
+  try {
+    const script = `const mac = require(${JSON.stringify(require.resolve("../macos.js"))});
+      const fs = require("node:fs"); const path = require("node:path");
+      const made = [mac.scratchFolder("read-"), mac.scratchFolder("read-")];
+      made.forEach((folder) => fs.writeFileSync(path.join(folder, "window.png"), ""));
+      // relaunch.js empties the harness's temp folder while its process goes on.
+      mac.emptyHarnessTemp(() => {});
+      made.push(mac.scratchFolder("read-"), mac.tempFolder("set-"));
+      fs.writeFileSync(path.join(made[2], "window.png"), "");
+      console.log(JSON.stringify(made));
+      process.exit(3);`;
+    const { code, out } = await new Promise((resolve) => execFile(process.execPath, ["-e", script], { env: { ...process.env, TMPDIR: base } },
+      (error, stdout, stderr) => resolve({ code: error?.code ?? 0, out: stdout + stderr })));
+    assert.equal(code, 3, out);
+    const made = JSON.parse(out);
+    assert.equal(new Set(made).size, 4, "each a folder of its own");
+    assert.deepEqual(fs.readdirSync(path.join(base, "ableton-harness")), [path.basename(made[3])]);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
   }
 });
 

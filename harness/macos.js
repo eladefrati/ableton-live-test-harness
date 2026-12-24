@@ -263,6 +263,26 @@ function tempFolder(prefix) {
   return fs.mkdtempSync(path.join(HARNESS_TEMP, prefix));
 }
 
+// A temp folder for what only this process reads, such as a capture whose text it looks for.
+// Its caller deletes it when done with it. What process.exit, or an uncaught error, cuts short
+// before that goes as the process exits. A process ended by a signal it doesn't handle leaves
+// it, until relaunch.js or quit.js empties the harness's temp folder. All of a process's are in
+// one folder, made again if that was emptied meanwhile.
+let scratch = null;
+function scratchFolder(prefix) {
+  if (scratch === null) {
+    scratch = tempFolder("scratch-");
+    process.on("exit", () => {
+      // An error thrown as the process ends would become the run's exit status.
+      try {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      } catch {}
+    });
+  }
+  fs.mkdirSync(scratch, { recursive: true });
+  return fs.mkdtempSync(path.join(scratch, prefix));
+}
+
 // Deletes every folder in the harness's temp folder: the sets earlier runs saved or started
 // Live on. Call it only with no Live running, since a running Live may have one of them open.
 function emptyHarnessTemp(say, root = HARNESS_TEMP) {
@@ -474,6 +494,6 @@ async function liveStartTime(pid) {
 module.exports = {
   MacError, osascript, activate, wakeDisplay, keepDisplayOn, isFrontmost, menuItems, clickMenu, isChecked, undoName,
   setToggle, setKeyMapMode, setMidiMapMode, liveApp, saveSet, saveSetAs, openInBackground, openSet,
-  openSetAndWait, windowTitle, sameFile, SAVE_CHANGES, TEMP_FILES, STOP_AUDIO, HARNESS_TEMP, inHarnessTemp, tempFolder,
+  openSetAndWait, windowTitle, sameFile, SAVE_CHANGES, TEMP_FILES, STOP_AUDIO, HARNESS_TEMP, inHarnessTemp, tempFolder, scratchFolder,
   emptyHarnessTemp, livePids, liveStartTime, frontmostApp, giveBackFront, typeInLive, typeIfLiveInFront, waitForNoModifiers,
 };
