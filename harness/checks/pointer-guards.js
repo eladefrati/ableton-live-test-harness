@@ -19,6 +19,11 @@
 //   - A click reaches the window, under the overlay's glow too.
 //   - A window that comes over the point during a click's hover gets no click. One that comes
 //     over it during a drag's hover gets no button event.
+//   - A window of loginwindow's over the whole screen, as loginwindow keeps one for a moment
+//     after the display wakes (a copy of the target's program under that name, which shows
+//     one). The helper waits for it to go: one that goes 2 s after the helper starts gets no
+//     event and the click reaches the window under it. One that stays is refused 3 s later,
+//     naming it, before the pointer moves.
 //   - A point under the overlay's pill is refused, for a click and for a drag.
 //   - A drag by a fraction of a point, or one that would end off the screen, is refused before
 //     the pointer moves.
@@ -209,6 +214,9 @@ const EXIT_NEWS_MS = 10;
 const END_WAIT_MS = 3000;
 // How long Stop on the pill has to remove the token while the helper is frozen for it.
 const STOP_WAIT_MS = 3000;
+// How long the helper waits for the screen to be unlocked and clear of loginwindow's window
+// (device-ui.swift).
+const UNLOCK_WAIT_MS = 3000;
 // How long the overlay has to refuse a run. One that doesn't refuse has said by then that
 // its windows are on screen, or why they aren't.
 const REFUSAL_WAIT_MS = 2000;
@@ -347,13 +355,15 @@ const PAUSE_STOP_MS = PAUSE_MS / 4;
 
 // Each case: the target's options, whether harness-computer-use's overlay runs, whether the
 // token can't be removed, whether the run ignores the signal of Stop's last resort, whether a
-// notification's banner shows first, whether the run is stopped before the helper starts or
+// notification's banner shows first, whether loginwindow's stand-in covers the screen and how
+// long after the helper is started it goes, whether the run is stopped before the helper starts or
 // how long after, and by what if not by the token's removal, and the helper's command, if a helper
 // runs, given the target's window and its centre, and whether a process that has ended
 // starts it, not the check's run. A target that freezes the helper says when
 // itself. The run is stopped once it has, and the helper goes on once the token is gone. Then
 // what must come of it: the helper's
-// exit status (the signal, if one ended it), its error, how soon it ended, the button events
+// exit status (the signal, if one ended it), its error, how soon it ended, or how late at the
+// least, the button events
 // the target's windows received, by the fields named, and the pointer's moves where a case
 // names them, what the overlay must show while a run that Stop stopped goes on (the pill
 // alone, or the pill and the border, the pill's button reading Stopping), how long after
@@ -409,6 +419,31 @@ const CASES = [
     command: click,
     status: 0,
     events: (x, y) => [{ type: "down", x, y }, { type: "up", x, y }],
+  },
+  // Just after the display wakes, loginwindow keeps a window over the whole screen for up to
+  // about a second after the session's lock flag has cleared (live-notes.md). The helper waits
+  // for it to go as it waits for the flag, UNLOCK_WAIT_MS in all, and leaves one still there
+  // to the guard of the point. The first of these two cases passes too with a helper that is
+  // slow to start and doesn't wait, as a program is the first time it runs; the second fails
+  // with one.
+  {
+    name: "a window of loginwindow's over the screen that goes 2 s after the helper starts: the helper waits for it to go, and the click reaches the target",
+    target: RECT,
+    shieldMs: 2000,
+    command: click,
+    status: 0,
+    events: (x, y) => [{ type: "down", x, y }, { type: "up", x, y }],
+  },
+  {
+    name: "a window of loginwindow's that stays over the screen: the helper waits 3 s for it to go, then refuses before the pointer moves, naming it",
+    target: RECT,
+    shieldMs: Infinity,
+    command: click,
+    status: 1,
+    stderr: /^The window at the point is loginwindow \d+, not \d+$/,
+    notBeforeMs: UNLOCK_WAIT_MS,
+    moves: () => [],
+    events: () => [],
   },
   // What a click is refused for, a drag is too. Each command calls the helper's guards
   // itself (device-ui.swift), so each is run against them.
@@ -1198,6 +1233,17 @@ function startRun(helper, deaf, token = TOKEN) {
   };
 }
 
+// A copy of the target's program under loginwindow's name, in a folder of its own. The window
+// server gives a window's owner by its program's name, so the window that this copy shows
+// over the screen (pointer-target --screen) reads to the helper as loginwindow's.
+function loginwindowStandIn(target) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "pointer-guards-"));
+  process.on("exit", () => fs.rmSync(folder, { recursive: true, force: true }));
+  const standIn = path.join(folder, "loginwindow");
+  fs.copyFileSync(target, standIn);
+  return standIn;
+}
+
 // Runs the helper with the token named in its environment, as a run does, but as the child of
 // a process that has ended before the helper begins (run-orphaned.swift), and resolves with
 // how it ended, as a run's helper does.
@@ -1640,7 +1686,7 @@ async function failures(test, binaries) {
   fs.writeFileSync(TOKEN, "");
   if (test.immutable) execFileSync("chflags", ["uchg", TOKEN]);
   const run = startRun(binaries.helper, test.deaf);
-  let overlay = null;
+  let [overlay, shield] = [null, null];
   try {
     if (test.overlay) overlay = await showOverlay(binaries.overlay, run.pid);
     // Why Stop couldn't be pressed, if it couldn't. An overlay that is ending shows no pill.
@@ -1685,6 +1731,8 @@ async function failures(test, binaries) {
     // The target waits for a notification's cover to go, which can take longer than the
     // overlay stays up after Stop (ADR-0015), and that wait is no part of what a case times.
     if (test.stopped) await lose();
+    // loginwindow's stand-in, over the screen from before the helper starts.
+    if (test.shieldMs !== undefined) shield = await showTarget(binaries.loginwindow, ["--screen"]);
     // Stop pressed a second time: when the press returned, or why it couldn't be made.
     let [againAt, unpressedAgain] = [null, ""];
     const again = test.againAfterMs
@@ -1713,6 +1761,7 @@ async function failures(test, binaries) {
       await sleep(BANNER_WAIT_MS);
     }
     const timer = test.stopAfterMs && setTimeout(lose, test.stopAfterMs);
+    const shieldTimer = Number.isFinite(test.shieldMs) && setTimeout(() => shield.end(), test.shieldMs);
     const started = Date.now();
     let ended, took, printed;
     try {
@@ -1722,6 +1771,8 @@ async function failures(test, binaries) {
       await sleep(EVENT_WAIT_MS);
     } finally {
       clearTimeout(timer);
+      clearTimeout(shieldTimer);
+      if (shield) await shield.end();
       // Ending the target also releases a button the helper left held.
       printed = await target.end();
     }
@@ -1768,6 +1819,7 @@ async function failures(test, binaries) {
       ended && ended.status !== test.status && `the helper exited ${ended.status}, not ${test.status}${ended.stderr && `, with "${ended.stderr}"`}`,
       ended && ended.status === test.status && test.stderr && !test.stderr.test(ended.stderr) && `the helper's error was "${ended.stderr}"`,
       took > test.withinMs && `the helper took ${took} ms, over ${test.withinMs}`,
+      took < test.notBeforeMs && `the helper took ${took} ms, under ${test.notBeforeMs}`,
       test.target.includes("--freeze") && frozen === null && "the target froze no helper",
       test.shiftHeld && frozen !== null && !heldFrozen?.includes("shift")
         && `not shown that the helper held Shift when the run was stopped: the keyboard read [${(heldFrozen ?? []).join(", ")}] held with the helper frozen`,
@@ -1822,6 +1874,7 @@ async function main() {
   for (const [name, source] of Object.entries(sources)) {
     binaries[name] = await tools.helperBinary(path.join(HARNESS, `${source}.swift`));
   }
+  binaries.loginwindow = loginwindowStandIn(binaries.target);
   // The key the overlay claims, from the one place that holds it.
   binaries.stopKey = JSON.parse(await tools.run(binaries.overlay, ["--stop-key"]));
   // The helper refuses while the display sleeps, since the session reports the screen locked.

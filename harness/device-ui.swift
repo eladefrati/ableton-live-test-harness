@@ -418,14 +418,33 @@ func crop(_ path: String, width: Double, _ rect: CGRect, to out: String) {
     if !CGImageDestinationFinalize(destination) { fail("Cannot write \(out)") }
 }
 
-// A locked screen takes the events itself. The flag clears a moment after the display wakes.
+// How long the screen has to be unlocked, and clear of loginwindow's window, in ms.
+let UNLOCK_WAIT_MS = 3000.0
+
+// Whether a window of loginwindow's covers the main display. Just after the display wakes,
+// loginwindow keeps one over the screen for up to about a second after the session's lock
+// flag has cleared (live-notes.md).
+func loginwindowCovers() -> Bool {
+    let screen = CGDisplayBounds(CGMainDisplayID())
+    return clickableWindows().contains { ($0[kCGWindowOwnerName as String] as? String) == "loginwindow" && bounds($0).contains(screen) }
+}
+
+// A locked screen takes the events itself. The flag clears a moment after the display wakes,
+// and loginwindow's window over the screen goes a moment after that. Both are waited for
+// under the one limit. A window of loginwindow's still there then is left to the guard of the
+// point, which names it.
 func requireUnlocked() {
-    for _ in 0..<30 {
+    let deadline = Date().addingTimeInterval(UNLOCK_WAIT_MS / 1000)
+    while true {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        if (session?["CGSSessionScreenIsLocked"] as? Bool) != true { return }
+        let locked = (session?["CGSSessionScreenIsLocked"] as? Bool) == true
+        if !locked && !loginwindowCovers() { return }
+        if Date() >= deadline {
+            if locked { fail("The screen is locked") }
+            return
+        }
         usleep(100_000)
     }
-    fail("The screen is locked")
 }
 
 // Every window on screen that can take a click, front to back: all layers, since a floating

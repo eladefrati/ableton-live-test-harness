@@ -613,6 +613,18 @@ JUCE says the mouse was dragged (ADR-0025).
   window", and the session reports the screen locked until the display wakes. `device-ui.js`
   wakes the display before a capture or a press, and the helper waits up to 3 s for the lock
   flag to clear (`requireUnlocked`).
+- While the display sleeps, loginwindow has two windows on screen: one of 30000 x 30000
+  points at window layer 2001, and one the size of the screen at layer 2000. As the display
+  wakes, the first goes, then the lock flag clears, and the second stays on screen for a
+  while after that: 22, 653 and 667 ms in three wakes, and 110 to 1100 ms in 21 earlier ones.
+  It is the topmost window at every point meanwhile. A click started as the display was
+  woken was refused in 4 wakes of 4, naming loginwindow's window as the one at the point,
+  about 180 ms after it started. So the helper waits for that window to go as well, under
+  the same 3 s as for the flag, and the click then went in, in 4 wakes of 4, about 1.1 s
+  after it started. A window of loginwindow's that is still there after the 3 s is left to
+  the click guard, which names it. With the display on, loginwindow had no window on screen
+  (macOS 26.7.3, an Intel Mac whose screen doesn't lock; no window on screen with the display
+  on also on macOS 26.7.2, Apple silicon, where the wakes weren't run).
 - A Live started while the display slept never redrew its window. With the LOM at 2 tracks,
   captures of the window and of the whole screen showed the 1 track it opened with. Waking
   the display, bringing Live to the front, and resizing its window changed nothing. Started

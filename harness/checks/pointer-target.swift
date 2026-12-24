@@ -6,6 +6,11 @@
 //                  [--signal-parent <name>] [--freeze move|down] [--pointer-inside]
 //                                     at that rectangle, in points from the screen's top left
 //   pointer-target --under <title>    at the rectangle of the window of that title, under it
+//   pointer-target --screen           over the whole main screen, clear, above every app's
+//                                     windows and letting clicks through, as the window that
+//                                     loginwindow keeps there just after the display wakes
+//                                     (live-notes.md), for a check that runs a copy of this
+//                                     program under that name
 //
 // Prints {"window", "x", "y", "w", "h"} once the panel is on screen and no notification's
 // banner covers the screen, which the helper would wait out, then one line per mouse
@@ -113,8 +118,9 @@ final class Panel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-// A panel at `rect`, in points from the top left of the screen with the menu bar.
-func showPanel(_ rect: CGRect) -> (Panel, Pad) {
+// A panel at `rect`, in points from the top left of the screen with the menu bar, set up by
+// `prepare` before it shows.
+func showPanel(_ rect: CGRect, prepare: (Panel, Pad) -> Void = { _, _ in }) -> (Panel, Pad) {
     let screen = NSScreen.screens[0].frame
     let panel = Panel(contentRect: NSRect(x: rect.minX, y: screen.height - rect.maxY, width: rect.width, height: rect.height),
                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -125,6 +131,7 @@ func showPanel(_ rect: CGRect) -> (Panel, Pad) {
     // A window that isn't key gets the pointer's moves only through a tracking area.
     pad.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: pad))
     panel.contentView = pad
+    prepare(panel, pad)
     panel.orderFrontRegardless()
     return (panel, pad)
 }
@@ -191,17 +198,32 @@ func freeze(_ posted: CGEvent) {
     printJSON(["frozen": Int(poster)])
 }
 let (cover, returnsPointer, pointerInside) = (flag("--cover"), flag("--return"), flag("--pointer-inside"))
+// The window layer of the window loginwindow keeps over the screen (live-notes.md).
+let LOGINWINDOW_LAYER = 2000
+let overScreen = options == ["--screen"]
 let rect: CGRect
-if options.count == 2, options[0] == "--under" {
+if overScreen {
+    rect = CGDisplayBounds(CGMainDisplayID())
+} else if options.count == 2, options[0] == "--under" {
     rect = windowTitled(options[1])
 } else {
     let numbers = options.compactMap { Double($0) }
     guard options.count == 4, numbers.count == 4
-    else { fail("usage: pointer-target <x> <y> <w> <h> [--cover] [--return] [--stop <file>] [--stop-at-drag <file>] [--stop-after-click <file>] [--signal <name>] [--signal-at-drag <name>] [--signal-parent <name>] [--freeze move|down] [--pointer-inside] | --under <title>") }
+    else { fail("usage: pointer-target <x> <y> <w> <h> [--cover] [--return] [--stop <file>] [--stop-at-drag <file>] [--stop-after-click <file>] [--signal <name>] [--signal-at-drag <name>] [--signal-parent <name>] [--freeze move|down] [--pointer-inside] | --under <title> | --screen") }
     rect = CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3])
 }
 
-let (panel, pad) = showPanel(rect)
+let (panel, pad) = showPanel(rect) { panel, pad in
+    guard overScreen else { return }
+    panel.level = NSWindow.Level(rawValue: LOGINWINDOW_LAYER)
+    // At its full size from the start. A window that grows to its size as it shows is
+    // listed at smaller sizes first, and covers the screen only once it has grown.
+    panel.animationBehavior = .none
+    panel.ignoresMouseEvents = true
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    pad.isHidden = true
+}
 pad.returnsPointer = returnsPointer
 pad.onDown = { posted in
     stop(token)
