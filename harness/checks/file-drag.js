@@ -39,6 +39,9 @@
 //     screen while the image slides back: the helper ends at once, before the window has gone,
 //     and exits 4, saying the drag had happened. Again with SIGTERM, by which it then dies.
 //
+// Modifier keys held as the check starts, as a run killed while it held them leaves them for
+// every app, are let go of before the first case (checks/press-key.swift), and named.
+//
 // It takes the pointer, so it refuses, posting nothing, anywhere but on the click host
 // ("clickHost" in harness/local.json). It brings its windows' app to the front. Exits 1 on
 // failure.
@@ -136,6 +139,9 @@ const flags = $.NSEvent.modifierFlags;
 async function heldModifiers() {
   return (await tools.run("osascript", ["-l", "JavaScript", "-e", HELD_MODIFIERS])).trim().split(",").filter(Boolean);
 }
+
+// A key no app answers, which press-key is given where only the modifiers count.
+const F13 = 105;
 
 const of = (events, type) => events.filter((e) => e.type === type);
 
@@ -329,6 +335,7 @@ async function main() {
   const binaries = {
     helper: await tools.helperBinary(path.join(HARNESS, "device-ui.swift")),
     windows: await tools.helperBinary(path.join(HARNESS, "checks", "file-drag-windows.swift")),
+    key: await tools.helperBinary(path.join(HARNESS, "checks", "press-key.swift")),
   };
   // The helper refuses while the display sleeps, since the session reports the screen locked.
   const display = await mac.keepDisplayOn();
@@ -337,6 +344,15 @@ async function main() {
     if (failed.length) process.exitCode = 1;
   };
   try {
+    // A run killed while it held modifiers leaves them held for every app (live-notes.md), and
+    // every case here would find them held.
+    const heldAtStart = await heldModifiers();
+    if (heldAtStart.length) {
+      await tools.run(binaries.key, [F13, ...heldAtStart, "--release"]);
+      const still = await heldModifiers();
+      report(`the modifier keys held as the check started (${heldAtStart.join(", ")}) are let go of before its first case`,
+        still.length ? [`still held after their release was posted: ${still.join(", ")}`] : []);
+    }
     for (const test of CASES) {
       fs.writeFileSync(TOKEN, "");
       const windows = await showWindows(binaries.windows, test.options);

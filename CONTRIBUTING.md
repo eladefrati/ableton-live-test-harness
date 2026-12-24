@@ -13,9 +13,9 @@ Before a commit, run the checks for the files it changes:
   (Live isn't needed, but a logged-in macOS session is). Then, with Live open, run
   `node harness/checks/record-roundtrip.js`.
 - If it changes `harness/device-ui.swift`, `harness/computer-use-overlay.swift`,
-  `harness/checks/pointer-guards.js`, `harness/checks/pointer-target.swift`, or a program that
-  only `pointer-guards.js` runs (`harness/checks/press-key.swift`,
-  `harness/checks/key-target.swift`, `harness/checks/press-stop.swift`,
+  `harness/checks/pointer-guards.js`, `harness/checks/pointer-target.swift`,
+  `harness/checks/press-key.swift`, or a program that only `pointer-guards.js` runs
+  (`harness/checks/key-target.swift`, `harness/checks/press-stop.swift`,
   `harness/checks/overlay-state.swift`, or `harness/checks/run-orphaned.swift`), also run
   `node harness/checks/pointer-guards.js` on the click host (Live isn't needed). The unit tests
   fake `harness/device-ui.swift` (the helper), except where it refuses a drag's distance or hold and where it
@@ -27,10 +27,10 @@ Before a commit, run the checks for the files it changes:
   click host, with Live open. `pointer-guards.js` can't run the helper's `click-editor` and
   `drag-editor`, which take only a plug-in window of Live's. Only this check sees what those two
   refuse, and what `drag-file-editor` refuses.
-- If it changes `harness/device-ui.swift`, `harness/checks/file-drag.js`, or
-  `harness/checks/file-drag-windows.swift`, also run `node harness/checks/file-drag.js` on the
-  click host (Live isn't needed). Only this check makes a file drag and sees what Stop does to
-  one (ADR-0025).
+- If it changes `harness/device-ui.swift`, `harness/checks/file-drag.js`,
+  `harness/checks/file-drag-windows.swift`, or `harness/checks/press-key.swift`, also run
+  `node harness/checks/file-drag.js` on the click host (Live isn't needed). Only this check
+  makes a file drag and sees what Stop does to one (ADR-0025).
 - If it changes `harness/device-ui.swift`, `harness/device-ui.js`,
   `harness/checks/context-menu.js`, `harness/checks/menu-plugin.js`,
   `harness/checks/menu-plugin.c`, or `harness/checks/menu-plugin-view.swift`, also run

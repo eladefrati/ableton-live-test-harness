@@ -1,6 +1,6 @@
 // Presses a key for pointer-guards.js, posted as events (CGEvent) where a keyboard's would come
 // in: harness-computer-use's stop key (computer-use-overlay.swift, ADR-0017), given as the
-// overlay's --stop-key gives it.
+// overlay's --stop-key gives it. file-drag.js runs it too, with --release alone.
 //
 //   press-key <code> <modifier>... [--with <modifier>] [--until-gone <file> | --after-end <pid> | --hold <ms> | --release]
 //

@@ -139,6 +139,8 @@
 //     press of the key stops only the first run.
 //   - After every case that presses the key, and once more at the end, no modifier key may be
 //     left held.
+//   - Modifier keys held as the check starts, as a run killed while it held them leaves them
+//     for every app, are let go of before the first case, and named.
 //
 // In every case the window may receive nothing but a button-up once the run is stopped. Where
 // Stop on the pill removed the token, that is from the moment the token went, which is its
@@ -1373,6 +1375,15 @@ async function leftHeld(binaries) {
   return [`modifier keys were left held: ${held.join(", ")}`];
 }
 
+// Lets go of the modifier keys held as the check starts and resolves with their names. A
+// run killed while it held modifiers leaves them held for every app (live-notes.md), and
+// every click here would carry them.
+async function letGoAtStart(binaries) {
+  const held = await heldModifiers();
+  if (held.length) await tools.run(binaries.key, [F13, ...held, "--release"]);
+  return held;
+}
+
 // Presses the stop key, as the overlay's --stop-key gives it (`binaries.stopKey`), with the
 // press-key options `extra`.
 const pressStopKey = (binaries, ...extra) => tools.run(binaries.key, [binaries.stopKey.code, ...binaries.stopKey.modifiers, ...extra]);
@@ -1803,6 +1814,12 @@ async function main() {
     if (failed.length) process.exitCode = 1;
   };
   try {
+    const heldAtStart = await letGoAtStart(binaries);
+    if (heldAtStart.length) {
+      const still = await heldModifiers();
+      report(`the modifier keys held as the check started (${heldAtStart.join(", ")}) are let go of before its first case`,
+        still.length ? [`still held after their release was posted: ${still.join(", ")}`] : []);
+    }
     for (const pid of NO_RUNS) {
       report(`the overlay refuses the process id ${pid} for its run: it says nothing, and exits 1 with its usage`, await unrefused(binaries.overlay, pid));
     }
