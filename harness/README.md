@@ -321,8 +321,8 @@ projects whose checks it runs beside it.
   a 2x display and 0.2 for that display on an Intel Mac. On an Apple-silicon Mac it is 0.46
   and 0.75. So a recording of the default 10 minutes can reach about 280 MB for a window and
   450 MB for the screen. More movement costs more.
-  Several recordings can run at once. Each after the first runs from a copy of the helper,
-  kept beside it for the next ones.
+  Several recordings can run at once, 21 at most. Each after the first runs from a copy of the
+  helper, deleted as it ends.
   It builds the helper first, then wakes the display, and keeps it on while it records. A
   display that sleeps leaves the video on its last picture. The recording stops at the first
   of these:

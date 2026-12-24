@@ -332,54 +332,55 @@ func stopWhenRunOutputCloses(_ stop: @escaping () -> Void) {
     }
 }
 
-// The variable that tells a recorder started again by takeOwnPath that its path is already its own.
-let HAS_OWN_PATH = "VIDEO_RECORDER_HAS_OWN_PATH"
+// The variable that gives a recorder that goes on as a copy (takeOwnPath) the copy's path.
+let OWN_COPY = "VIDEO_RECORDER_COPY"
 
-// The most copies takeOwnPath makes.
+// The most copies at once, so the most recorders of one program is one more.
 let MOST_COPIES = 20
 
 // Makes this the only recorder run from its path. macOS's recording service tells recorders
 // apart by their program's path. Of two at once from one path, each drops the other's
 // connection, for good while they start, and the first to finish ends the other's recording
-// (live-notes.md). So a recorder locks its program, and one that finds it locked goes on, the
-// same process, as the first copy of it that is free, made if there is none. The copies are kept
-// for the next recordings, since macOS checks each new program the first time it runs. They are
-// named as partial builds are (helperBinary in tools.js), and are pruned with the builds.
+// (live-notes.md). So each path a recorder can run from has a lock, a file beside the program
+// and not the program itself, since a build of the same source can replace that under a
+// recorder. A recorder that finds the program's path taken goes on, the same process, as a copy
+// at the first path that is free, which it deletes as it ends. The copies and the locks are
+// named as partial builds are (helperBinary in tools.js), so that those left are pruned with the
+// builds.
 func takeOwnPath() {
-    if getenv(HAS_OWN_PATH) != nil { return }
     var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
     guard proc_pidpath(getpid(), &buffer, UInt32(buffer.count)) > 0 else { fail("The recorder can't find its own program") }
     let program = String(cString: buffer)
-    // Left open here and across execv, since the lock goes with it.
-    func locks(_ path: String) -> Bool {
-        let file = open(path, O_RDONLY)
-        if file >= 0, flock(file, LOCK_EX | LOCK_NB) == 0 { return true }
-        close(file)
-        return false
+    if getenv(OWN_COPY).map({ String(cString: $0) }) == program {
+        atexit { _ = unlink(getenv(OWN_COPY)) }
+        return
     }
-    if locks(program) { return }
-    for n in 1...MOST_COPIES {
-        let copy = "\(program).\(n).0"
-        if !FileManager.default.fileExists(atPath: copy) {
-            // Under a name of its own first, so that no other recorder runs half a copy.
-            let partial = "\(program).\(getpid()).\(n)"
-            do {
-                try FileManager.default.copyItem(atPath: program, toPath: partial)
-            } catch {
-                fail("Another recording is under way, and the recorder couldn't be copied for this one: \(error.localizedDescription)")
-            }
-            // One made meanwhile by another recorder stays.
-            let linked = link(partial, copy) == 0 || errno == EEXIST
-            let reason = String(cString: strerror(errno))
-            unlink(partial)
-            if !linked { fail("Another recording is under way, and the recorder couldn't be copied for this one: \(reason)") }
+    for n in 0...MOST_COPIES {
+        // Left open here and across execv, since the lock goes with it.
+        let lock = open("\(program).\(n).1", O_RDWR | O_CREAT, 0o600)
+        guard lock >= 0 else { fail("The recorder can't lock its path: \(String(cString: strerror(errno)))") }
+        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+            close(lock)
+            continue
         }
-        if !locks(copy) { continue }
-        setenv(HAS_OWN_PATH, "1", 1)
+        // Used now, for the prune.
+        futimes(lock, nil)
+        if n == 0 { return }
+        let copy = "\(program).\(n).0"
+        // One that a killed recorder left.
+        unlink(copy)
+        do {
+            try FileManager.default.copyItem(atPath: program, toPath: copy)
+        } catch {
+            fail("Another recording is under way, and the recorder couldn't be copied for this one: \(error.localizedDescription)")
+        }
+        setenv(OWN_COPY, copy, 1)
         execv(copy, CommandLine.arguments.map { strdup($0) } + [nil])
-        fail("Another recording is under way, and the recorder's copy for this one couldn't run: \(String(cString: strerror(errno)))")
+        let why = String(cString: strerror(errno))
+        unlink(copy)
+        fail("Another recording is under way, and the recorder's copy for this one couldn't run: \(why)")
     }
-    fail("\(MOST_COPIES + 1) other recordings are under way, or the recorder's copies can't be opened")
+    fail("\(MOST_COPIES + 1) recordings are under way already")
 }
 
 func record(_ file: URL, target: [String], seconds: Double, then finished: URL?) async {

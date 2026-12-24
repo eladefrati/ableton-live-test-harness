@@ -808,8 +808,11 @@ JUCE says the mouse was dragged (ADR-0025).
   list of windows: each reconnected without end, as the service dropped the others at each
   connection. One started 1 s after another recorded, until the first finished and ended it too,
   with -3821 ("Stream was stopped by the system"). A hard link to the program collided as the
-  program itself did, and a copy didn't. So `video.swift` locks its program (`flock`), and a
-  recorder that finds it locked goes on as the first copy that is free. Recorders stopped at
+  program itself did, and a copy didn't. So each path a
+  recorder can run from has a lock file (`flock`), and a recorder that finds its program's path
+  taken goes on as a copy at the first path that is free, which it deletes as it ends. A lock on
+  the program itself isn't enough: a second build of the same source, renamed over the first,
+  let a recorder lock the new file while another ran from the same path. Recorders stopped at
   once finish their files one after another, about 0.5 s apart (macOS 26, Apple silicon).
 - A recording's file starts before its stream says that it captures: ScreenCaptureKit called
   `recordingOutputDidStartRecording` 10 to 34 ms before it called back `startCapture`, for a
