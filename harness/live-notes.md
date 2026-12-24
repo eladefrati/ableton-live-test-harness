@@ -859,9 +859,9 @@ JUCE says the mouse was dragged (ADR-0025).
   with a track armed, after recording on it and disarming it, and while recording. There an
   index of -1 selected the last track, also with no error. `selectTrack()` sets the track,
   reads it back, and throws when another is selected. `device-ui.js` selects a device's track
-  and the device, then reads the track back with `selectTrack()`, before it looks for the
-  device in Device Detail or for its plug-in window's button, and throws `DeviceUiError` when
-  another track is selected. `/live/browser/load` reads the selected track back, and
+  and the device, then reads the selected track back, before it looks for the device in
+  Device Detail or for its plug-in window's button, and throws `DeviceUiError` when another
+  track is selected. `/live/browser/load` reads the selected track back, and
   refuses, loading nothing, when the track it selected isn't the selected one.
 - A value listener left on a parameter by an earlier session kept sending after its client
   was gone (`stop_listen` answered "Observer not connected"). Its updates arrive on

@@ -966,16 +966,14 @@ async function captureWindow(file, { window: id } = {}, system = machine) {
 // Selects `device` and its track, whose devices Device Detail then shows, and reads the track
 // back, since Live can leave the selection where it was with no error (live-notes.md). The
 // track is read after both are set, because selecting a device of a track selected that track
-// where selecting the track had not. Throws if another track is selected.
+// where selecting the track had not. Throws if another track is selected. It needs only
+// send, sync and query of `live`.
 async function selectDevice(live, track, device) {
   live.send("/live/view/set/selected_track", track);
   live.send("/live/view/set/selected_device", track, device);
   await live.sync();
-  try {
-    await live.selectTrack(track);
-  } catch (error) {
-    throw new DeviceUiError(error.message, { cause: error });
-  }
+  const [selected] = await live.query("/live/view/get/selected_track");
+  if (selected !== track) throw new DeviceUiError(`Track ${track} could not be selected: track ${selected} is`);
 }
 
 class DeviceUi {

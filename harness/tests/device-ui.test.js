@@ -108,12 +108,20 @@ async function warningsOf(body) {
   return warnings;
 }
 
-const fakeLive = (className = "MxDeviceAudioEffect") => ({
-  send: () => {},
-  sync: async () => {},
-  selectTrack: async () => {},
-  query: async (address) => (address === "/live/device/get/class_name" ? [1, 1, className] : [1, "Drum Rack", TITLE]),
-});
+// A client with only what device-ui.js uses: send, sync and query. `selected` is the track
+// Live reads back as selected.
+const fakeLive = (className = "MxDeviceAudioEffect") => {
+  const live = {
+    selected: 1,
+    send: () => {},
+    sync: async () => {},
+    query: async (address) => {
+      if (address === "/live/view/get/selected_track") return [live.selected];
+      return address === "/live/device/get/class_name" ? [1, 1, className] : [1, "Drum Rack", TITLE];
+    },
+  };
+  return live;
+};
 
 async function open(system, bytes = amxd()) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "device-ui-test-"));
@@ -833,17 +841,21 @@ test("capture refuses a device whose frame isn't wholly inside Live's window, na
   }
 });
 
-const pluginLive = (className = "AuPluginDevice") => ({
-  sent: [],
-  send(...message) { this.sent.push(message); },
-  sync: async () => {},
-  async selectTrack(track) { this.sent.push(["selectTrack", track]); },
-  query: async (address) => ({
-    "/live/track/get/devices/name": [0, "Plugin"],
-    "/live/device/get/class_name": [0, 0, className],
-    "/live/track/get/name": [0, "1-MIDI"],
-  })[address],
-});
+const pluginLive = (className = "AuPluginDevice") => {
+  const live = {
+    sent: [],
+    selected: 0,
+    send(...message) { this.sent.push(message); },
+    sync: async () => {},
+    query: async (address) => ({
+      "/live/track/get/devices/name": [0, "Plugin"],
+      "/live/device/get/class_name": [0, 0, className],
+      "/live/track/get/name": [0, "1-MIDI"],
+      "/live/view/get/selected_track": [live.selected],
+    })[address],
+  };
+  return live;
+};
 
 const EDITOR = { id: 11, x: 40, y: 60, w: 400, h: 139, editor: { x: 40, y: 79, w: 400, h: 120 } };
 
@@ -891,31 +903,30 @@ test("openPluginWindow selects the device, opens its window and names it <device
   const system = fakePluginMachine();
   const window = await openPluginWindow(live, PLUGIN, system);
   assert.equal(window.title, "Plugin/1-MIDI");
-  assert.deepEqual(live.sent, [["/live/view/set/selected_track", 0], ["/live/view/set/selected_device", 0, 0], ["selectTrack", 0]]);
+  assert.deepEqual(live.sent, [["/live/view/set/selected_track", 0], ["/live/view/set/selected_device", 0, 0]]);
   assert.deepEqual(system.calls, [["button", "open", "Plugin"]]);
 });
 
-// What live.selectTrack throws when Live leaves another track selected (live.js).
-const SELECTS_ANOTHER = "Track 1 could not be selected: track 0 is";
-const selectsAnother = async () => { throw new Error(SELECTS_ANOTHER); };
-const isUnselected = (error) => error instanceof DeviceUiError && error.message === SELECTS_ANOTHER;
+// What a call throws when Live reads another track back as selected than the device's.
+const isUnselected = (track, selected) => (error) => error instanceof DeviceUiError
+  && error.message === `Track ${track} could not be selected: track ${selected} is`;
 
 test("a plug-in's window isn't opened or closed while Live leaves another track selected", async () => {
   const system = fakePluginMachine();
-  await assert.rejects(openPluginWindow(Object.assign(pluginLive(), { selectTrack: selectsAnother }), PLUGIN, system), isUnselected);
+  await assert.rejects(openPluginWindow(Object.assign(pluginLive(), { selected: 3 }), PLUGIN, system), isUnselected(0, 3));
   const window = await openPluginWindow(pluginLive(), PLUGIN, system);
-  window.live.selectTrack = selectsAnother;
-  await assert.rejects(window.close(), isUnselected);
+  window.live.selected = 3;
+  await assert.rejects(window.close(), isUnselected(0, 3));
   assert.deepEqual(system.calls, [["button", "open", "Plugin"]]);
 });
 
 test("a press, a text read and a capture of a device are refused while Live leaves another track selected, with nothing hovered, read or captured", async () => {
   const system = fakeMachine();
   const ui = await open(system);
-  ui.live.selectTrack = selectsAnother;
-  await assert.rejects(ui.press("Button"), isUnselected);
-  await assert.rejects(ui.text([0, 0, 10, 10]), isUnselected);
-  await assert.rejects(ui.capture("/out/device.png"), isUnselected);
+  ui.live.selected = 0;
+  await assert.rejects(ui.press("Button"), isUnselected(1, 0));
+  await assert.rejects(ui.text([0, 0, 10, 10]), isUnselected(1, 0));
+  await assert.rejects(ui.capture("/out/device.png"), isUnselected(1, 0));
   assert.deepEqual(system.calls, ["focus"]);
 });
 
