@@ -278,15 +278,20 @@ async function start(app, file) {
   }
 }
 
-const updaterRuns = () => run("pgrep", ["-x", UPDATER]).then(() => true, () => false);
+// Whether Live's updater runs. pgrep exits with 1 when nothing matches. Any other failure
+// rejects, so that it is never read as no updater running.
+const updaterRuns = (find = () => run("pgrep", ["-x", UPDATER])) => find().then(() => true, (error) => {
+  if (error.cause && error.cause.code === 1) return false;
+  throw error;
+});
 
 // What runs of an update: { updater, connector }, the connector only if it is the one of the
 // Live at `app`; with no `app` it isn't looked for. Both are read from one listing of the
 // programs, since the connector ends just after it has started the updater, so that a look for
-// one and then the other could miss both.
+// one and then the other could miss both. Rejects if it can't tell.
 async function updateRuns(app, list = () => run("ps", ["-axo", "comm="])) {
   if (!app) return { updater: await updaterRuns(), connector: false };
-  const programs = (await list().catch(() => "")).split("\n");
+  const programs = (await list()).split("\n");
   return {
     updater: programs.some((program) => path.basename(program) === UPDATER),
     connector: programs.some((program) => path.basename(program) === CONNECTOR && program.startsWith(`${app}/`)),
@@ -319,26 +324,32 @@ async function pendingUpdate(running, app, folderOf = preferencesFolder) {
 // stop at, and says so if there is one. Call it once Live has quit. `pending` is the path of the
 // Live whose update is pending, or null (pendingUpdate). Then its connector is waited
 // for too, until it has started the updater, for up to `connectorMs`. With nothing pending and
-// no updater running this is one look. Throws if the updater itself still runs after `timeout`.
+// no updater running this is one look. A look that fails is taken again. Throws if after
+// `timeout` the updater itself still runs, or the looks still fail.
 async function waitForUpdate(pending, say, { runs = updateRuns, timeout = UPDATE_MS, connectorMs = CONNECTOR_MS, everyMs = 200 } = {}) {
   const began = Date.now();
   const took = () => `${((Date.now() - began) / 1000).toFixed(1)} s`;
   const connecting = ({ connector }) => pending !== null && connector;
-  let now = await runs(pending);
-  if (!now.updater && !connecting(now)) return;
-  say(`info an update of Live is being put in place: waiting up to ${timeout / 1000} s for it to finish`);
+  const look = () => runs(pending).catch((error) => ({ failed: error.message }));
   let updated = false;
-  while (now.updater || connecting(now)) {
-    updated = updated || now.updater;
-    if (now.updater && Date.now() - began >= timeout) {
-      throw new Error(`An update of Live is still being put in place after ${timeout / 1000} s, and a Live started meanwhile `
-        + "stops at a message saying so. Live isn't started: run relaunch.js again once the update is done");
+  let told = false;
+  for (let now = await look(); now.failed !== undefined || now.updater || connecting(now); now = await look()) {
+    updated = updated || now.updater === true;
+    if (!told && now.failed === undefined) {
+      say(`info an update of Live is being put in place: waiting up to ${timeout / 1000} s for it to finish`);
+      told = true;
     }
-    if (!now.updater && Date.now() - began >= connectorMs) break;
+    const connectorOnly = now.failed === undefined && !now.updater;
+    if (connectorOnly && Date.now() - began >= connectorMs) break;
+    if (!connectorOnly && Date.now() - began >= timeout) {
+      throw new Error((now.failed === undefined
+        ? `An update of Live is still being put in place after ${timeout / 1000} s, and a Live started meanwhile stops at a message saying so`
+        : `Can't tell whether an update of Live is being put in place: ${now.failed}`)
+        + ". Live isn't started: run relaunch.js again once the update is done");
+    }
     await sleep(everyMs);
-    now = await runs(pending);
   }
-  say(updated ? `info the update has finished, after ${took()}` : `info no updater has started after ${took()}: starting Live`);
+  if (told) say(updated ? `info the update has finished, after ${took()}` : `info no updater has started after ${took()}: starting Live`);
 }
 
 // Reads Live's windows over and over, in the background, until UPDATE_MESSAGE is among their
@@ -402,7 +413,8 @@ async function waitUp(live, began, file, { timeout = START_MS, system = {} } = {
         throw new Error("Live was started while an automatic update of it was being put in place, and stopped at its message "
           + "saying so. Live is left running with it open: run relaunch.js again in a few moments, once the update is done");
       }
-      if (!watch && (await runs())) watch = watchForUpdateMessage(readWindows);
+      // A look that fails is taken again at the next pass.
+      if (!watch && (await runs().catch(() => false))) watch = watchForUpdateMessage(readWindows);
     }
     if (watch && (await look()) === "up") return Date.now() - began;
   } finally {
@@ -505,4 +517,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updateRuns, updateReady, pendingUpdate, stop, SUITE, installedLives, readApp, chooseLive };
+module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, updateRuns, updateReady, pendingUpdate, stop, SUITE, installedLives, readApp, chooseLive };

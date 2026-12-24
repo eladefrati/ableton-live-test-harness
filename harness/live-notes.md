@@ -50,7 +50,8 @@ Live does something unexpected.
   was a normal one (Live 13.0b32, macOS 26.7.2, Apple silicon, with a stand-in process of that
   name, not a real update).
   `relaunch.js` waits before the start until no updater runs, up to 60 s, and then fails
-  without starting Live. If `wc.log` has an update ready in the last session of the Live it quit, or of the Live to
+  without starting Live. It fails so too when its looks at what runs have failed until then.
+  If `wc.log` has an update ready in the last session of the Live it quit, or of the Live to
   start if none ran, it also waits for that Live's connector to start the updater, for up to
   10 s. Without that line and with no updater running it doesn't wait, so a copy an earlier
   update left doesn't matter.

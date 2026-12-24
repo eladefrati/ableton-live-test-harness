@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
 const path = require("node:path");
-const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updateRuns, updateReady, pendingUpdate, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
+const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, updateRuns, updateReady, pendingUpdate, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
 const { Live } = require("../live.js");
 const { encode, decode } = require("../osc.js");
 const { tempFolder } = require("./temp-folder.js");
@@ -186,6 +186,28 @@ test("updateRuns tells the updater, and the connector of the app given only, fro
   assert.deepEqual(await of(connector(APP)), CONNECTOR);
   assert.deepEqual(await of(connector(other), `${updater} Two`), NOTHING);
   assert.equal(listings, 3);
+});
+
+test("a look at what runs that fails isn't taken for nothing running", async () => {
+  await assert.rejects(updateRuns(APP, async () => { throw new Error("no more processes"); }), /no more processes/);
+  // pgrep exits with 1 when nothing matches, and with another status or none when it fails.
+  const failing = (code) => () => Promise.reject(new Error("pgrep failed", { cause: { code } }));
+  assert.equal(await updaterRuns(failing(1)), false);
+  assert.equal(await updaterRuns(async () => "101\n"), true);
+  await assert.rejects(updaterRuns(failing(3)), /pgrep failed/);
+  await assert.rejects(updaterRuns(failing("EAGAIN")), /pgrep failed/);
+});
+
+test("waitForUpdate looks again after a look that failed, and throws at its limit if it still can't tell", async () => {
+  const failed = new Error("no more processes");
+  const seen = waitingFor([UPDATER, failed, UPDATER, NOTHING]);
+  await seen.waited;
+  assert.equal(seen.left(), 1);
+  assert.match(seen.said.at(-1), /the update has finished/);
+  const quiet = waitingFor([failed, NOTHING]);
+  await quiet.waited;
+  assert.deepEqual(quiet.said, []);
+  await assert.rejects(waitingFor([failed], { timeout: 30 }).waited, /Can't tell whether an update of Live is being put in place: no more processes.*Live isn't started/);
 });
 
 test("pendingUpdate is the Live that ran, or the one about to start if none did, when its connector had an update ready", async (t) => {
