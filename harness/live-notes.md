@@ -750,8 +750,9 @@ JUCE says the mouse was dragged (ADR-0025).
   capture to the file only once it is there. A file whose folder is missing or can't be
   written, and a `screencapture` that fails or writes nothing, throw `DeviceUiError` naming
   the file (in the captures folder, by its name there, not its hidden one), `cli.js` exits 1,
-  and a file already there is left as it was. A file name that starts with a dot is saved,
-  since `screencapture` doesn't write under it. A read-only
+  and a file already there is left as it was. A file name that starts with a dot is no
+  longer refused, since `screencapture` doesn't write under it (seen with a stand-in for
+  `screencapture`, not tried in Live). A read-only
   file in a folder that can be written is replaced. `cli.js capture` killed (SIGKILL) while
   `screencapture` ran left `<name>-capturing-<random>.png` beside the path it was given in 1
   of 4 runs, when the capture was written there; written in the temp folder, a killed run's
