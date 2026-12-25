@@ -813,6 +813,16 @@ runs the command in `<repo>` there, with `LIVE_HARNESS` set to the remote's copy
 `harness/local.json` ("Settings"). The remote's own `.venv`, `node_modules`, and
 `__pycache__` are not copied or deleted. A project that needs them installs them there over
 ssh.
+A file whose content changed gets the time it was copied, whatever its time on this Mac. Any
+other file keeps its time there, though it was touched here. So a build on the remote compiles
+what changed, and only that, in a build folder kept there from an earlier run. Keep that folder
+outside `<repo>`, as the next run replaces `<repo>`. To tell what changed, a run reads every file
+on both Macs.
+A build copied from this Mac, in `build/` or `build-*/` of `<repo>`, can still be compared with
+its sources by time. `copied-times.js` makes each of its files newer than the sources it is
+newer than here, and older than a source changed since. They can be microseconds apart, so
+compare them more finely than by the second, as `-nt` in macOS's `sh` does. The time of a
+copied program on the remote is not when it was built.
 A check's logs (`tests/live/logs/`, at any depth, so a worktree's inside a repo too) are not
 copied or deleted either. `remote.sh` moves those of `<repo>` to this Mac after the command,
 after a failure too. Logs it can't move come back after the next run. A worktree's logs come

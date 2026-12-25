@@ -65,7 +65,9 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
   // The harness as remote.sh copies it: remote.sh itself, and what the remote's side runs of it.
   const remoteSh = at(...clone, "harness", "remote.sh");
   write(remoteSh, fs.readFileSync(path.join(__dirname, "..", "remote.sh")));
-  write(at(...clone, "harness", "captures.js"), fs.readFileSync(path.join(__dirname, "..", "captures.js")));
+  for (const name of ["captures.js", "copied-times.js"]) {
+    write(at(...clone, "harness", name), fs.readFileSync(path.join(__dirname, "..", name)));
+  }
   // A git repo as remote.sh knows one: a folder with a .git in it, beside the clone.
   const repo = (...parts) => fs.mkdirSync(path.join(at(...clone), "..", ...parts, ".git"), { recursive: true });
   repo(clone[clone.length - 1]);
@@ -115,6 +117,75 @@ test("remote.sh copies the repo over, runs the command there, brings its logs ba
   assert.equal(read(mac.at("there", "dev", "project", "ran.txt")), "here");
   assert.equal(read(mac.at("here", "dev", "project", "tests", "live", "logs", "run.log")), "log\n");
   assert.ok(!fs.existsSync(mac.at("there", "dev", "project", "tests", "live", "logs", "run.log")), "moved, not copied");
+});
+
+const mtime = (file) => fs.statSync(file).mtimeMs;
+const DAY_AGO = Date.now() / 1000 - 24 * 60 * 60;
+
+test("remote.sh gives a file whose content changed the time it was copied, and leaves any other's time on the remote alone", (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const here = (name) => mac.at("here", "dev", "project", name);
+  const there = (name) => mac.at("there", "dev", "project", name);
+  for (const name of ["changed.c", "touched.c", "same.c"]) {
+    mac.write(here(name), "one");
+    fs.utimesSync(here(name), DAY_AGO, DAY_AGO);
+  }
+  const first = Date.now();
+  assert.equal(run(mac, "project", "true").status, 0);
+  const before = { touched: mtime(there("touched.c")), same: mtime(there("same.c")) };
+  assert.ok(mtime(there("changed.c")) >= first, "a new file gets the time it was copied");
+  // Of the same size, and older than the copy, as an edit made before the remote's last build is.
+  mac.write(here("changed.c"), "two");
+  fs.utimesSync(here("changed.c"), DAY_AGO, DAY_AGO);
+  fs.utimesSync(here("touched.c"), new Date(), new Date());
+  const second = Date.now();
+  assert.equal(run(mac, "project", "true").status, 0);
+  assert.equal(read(there("changed.c")), "two");
+  assert.ok(mtime(there("changed.c")) >= second);
+  assert.deepEqual({ touched: mtime(there("touched.c")), same: mtime(there("same.c")) }, before);
+});
+
+test("remote.sh keeps a copied program newer than the sources it was built from, and older than one changed since", (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const here = (name) => mac.at("here", "dev", "project", name);
+  const there = (name) => mtime(mac.at("there", "dev", "project", name));
+  let clock = DAY_AGO;
+  const write = (name, text) => {
+    mac.write(here(name), text);
+    clock += 60;
+    fs.utimesSync(here(name), clock, clock);
+  };
+  const sync = () => {
+    const ran = run(mac, "project", "true");
+    assert.equal(ran.status, 0, ran.stderr);
+  };
+  write("src/z.c", "one");
+  write("src/a.c", "one");
+  write("build/program", "one");
+  write("docs/notes.txt", "one");
+  sync();
+  assert.ok(there("build/program") > there("src/a.c"), "first copy");
+  assert.ok(there("build/program") > there("src/z.c"), "first copy, in another order than the paths'");
+  assert.ok(there("build/program") < there("docs/notes.txt"), "a file changed after the build");
+  const kept = there("build/program");
+  sync();
+  assert.equal(there("build/program"), kept, "nothing changed");
+
+  write("src/a.c", "two");
+  sync();
+  assert.ok(there("build/program") < there("src/a.c"), "a source changed and not built");
+  write("build/program", "one");
+  sync();
+  assert.ok(there("build/program") > there("src/a.c"), "built again to the same bytes");
+
+  write("src/a.c", "three");
+  write("build/program", "two");
+  write("src/z.c", "two");
+  sync();
+  assert.ok(there("build/program") > there("src/a.c"), "source and program copied together");
+  assert.ok(there("build/program") < there("src/z.c"), "a source changed after the build, copied with it");
 });
 
 test("remote.sh takes a repo one level down beside the clone, and leaves the other folders of its parent on the remote alone", (t) => {

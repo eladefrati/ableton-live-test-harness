@@ -17,9 +17,12 @@
 # are committed. The remote's own build products (.venv,
 # node_modules, __pycache__) and AbletonOSC's logs (/logs/, written by the remote's Live)
 # are left alone. Excluded files are neither copied nor deleted, so a project that needs
-# them installs them on the remote by hand. A check's logs (tests/live/logs/ at any depth, see
-# run-log.js) are excluded too, and those of <repo> moved back to this Mac after the command,
-# and so are the stills and
+# them installs them on the remote by hand. A file whose content changed gets the time it was
+# copied, and any other keeps its time there, so that a build folder kept on the remote, outside
+# <repo>, compiles what changed. The times of a copied build are then put in order with its
+# sources' (copied-times.js).
+# A check's logs (tests/live/logs/ at any depth, see run-log.js) are excluded too, and those of
+# <repo> moved back to this Mac after the command, and so are the stills and
 # videos taken there without a path (harness/captures.js), from the remote's captures folder
 # to this Mac's. One run at a time: a run that finds another one going, or a stopped one's
 # command, copies and runs nothing, names it, and exits with 75.
@@ -154,8 +157,9 @@ if [[ -n $problem ]]; then
 fi
 
 # A check's logs at any depth, so that a sync of a repo leaves those of a worktree inside it.
+# Without times to go by, rsync compares contents.
 sync() {
-  rsync -a --delete \
+  rsync -a --no-times --checksum --delete \
     --exclude .venv --exclude node_modules --exclude __pycache__ --exclude /logs/ \
     --exclude tests/live/logs/ \
     "$root/$1/" "$host:$remote_root/$1/"
@@ -180,12 +184,13 @@ lockf -k -s -t 0 command.lock true || {
   holder=\$(/usr/sbin/lsof -t command.lock) && ps -o pgid= -p \${holder%%[^0-9]*}; exit 0
 }
 $(functions is_repo folder_problem outside_git_problem)
+zmodload zsh/datetime
 cd || exit
 for folder in ${(q)harness}:1 ${(q)repo}:$in_git; do
   problem=\$(folder_problem \"\$HOME\"/${(q)remote_root}/\${folder%:*} \"\$HOME\"/${(q)remote_root} \${folder##*:})
   if [[ -n \$problem ]]; then print refused; print -r -- \"\$problem\"; exit 0; fi
 done
-mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print held && cat > /dev/null"
+mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print -r -- held \$(( EPOCHREALTIME * 1000 )) && cat > /dev/null"
 coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -f -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat run; }"
 lock_ssh=$!
 exec {to_lock}>&p
@@ -205,7 +210,7 @@ elif [[ $answer == refused ]]; then
   read -r -p problem || true
   print -ru2 "remote.sh: on $host, $problem"
   exit 2
-elif [[ $answer != held ]]; then
+elif [[ $answer != held\ * ]]; then
   # The session ended without the lock, having said why on stderr.
   wait $lock_ssh
   exit 1
@@ -217,6 +222,8 @@ release_lock() {
   wait $lock_ssh || true
 }
 trap release_lock EXIT
+# The remote's clock before the first sync, in ms: what a sync writes there is newer.
+copy_start=${answer#held }
 
 sync $harness
 # Before the worktree, so that a run stopped here leaves no worktree in a folder that isn't a repo.
@@ -232,6 +239,14 @@ fi
 # Tools such as Node can be installed under ~/.local or Homebrew on the remote; a
 # non-interactive ssh shell doesn't have them on PATH. Expanded by the remote's shell.
 remote_path='export PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH'
+
+# Only a copied build has times to put in order with its sources'.
+builds=("$root/$repo"/build(|-*)(N/))
+if (( $#builds )); then
+  node "$clone/harness/copied-times.js" list "$root/$repo" \
+    | ssh "$host" "$remote_path; cd ~/${(q)remote_root} && node ${(q)harness}/harness/copied-times.js order ${(q)repo} $copy_start"
+fi
+
 # Checks find the harness through LIVE_HARNESS, falling back to a fixed path.
 remote_env="$remote_path; export LIVE_HARNESS=\$HOME/${(q)remote_root}/${(q)harness}/harness"
 
