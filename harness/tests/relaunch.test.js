@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
 const path = require("node:path");
-const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
+const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, start, waitForUpdate, updaterRuns, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
 const { Live } = require("../live.js");
 const { encode, decode } = require("../osc.js");
 const { tempFolder } = require("./temp-folder.js");
@@ -163,6 +163,33 @@ test("waitForUpdate looks again after a look that failed, and throws at its limi
   await quiet.waited;
   assert.deepEqual([quiet.said, quiet.looks], [[], 3]);
   await assert.rejects(waitingFor([FAILED], { timeout: 30 }).waited, /Can't tell whether an update of Live is being put in place: no more processes.*Live isn't started/);
+});
+
+test("start waits for an update before each time it opens Live, and counts from the open that worked", async () => {
+  const steps = [];
+  let waited = 0;
+  const wait = async () => {
+    steps.push("wait");
+    if (steps.length === 1) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    waited = Date.now();
+  };
+  const open = async () => {
+    steps.push("open");
+    if (steps.length === 2) throw new Error("error -600");
+  };
+  const began = await start("/A.app", "/set.als", { wait, open, everyMs: 5 });
+  assert.deepEqual(steps, ["wait", "open", "wait", "open"]);
+  assert.ok(began >= waited);
+});
+
+test("start doesn't open Live again when the wait before that fails", async () => {
+  let waits = 0;
+  let opens = 0;
+  const wait = async () => { if (++waits === 2) throw new Error("Live isn't started"); };
+  const open = async () => { if (++opens === 1) throw new Error("error -600"); };
+  await assert.rejects(start("/A.app", "/set.als", { wait, open, everyMs: 5 }), /Live isn't started/);
+  assert.equal(opens, 1);
 });
 
 test("updaterRuns doesn't take a look that fails for no updater running", async () => {

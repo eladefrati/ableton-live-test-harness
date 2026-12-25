@@ -260,13 +260,19 @@ function parseArgs(argv) {
   return options;
 }
 
-// Starts Live on `file`, behind other windows (openInBackground). open -a failed with
-// error -600 for a few seconds after a kill, so a failed start is retried for 15 s.
-async function start(app, file) {
-  for (const deadline = Date.now() + 15000; ; await sleep(1000)) {
+// Starts Live on `file`, behind other windows (openInBackground), and resolves with when the
+// open that worked began. open -a failed with error -600 for a few seconds after a kill, so a
+// failed start is retried for 15 s. `wait` (waitForUpdate) comes before each try, since an
+// updater can start between two, and its time doesn't count. Live isn't opened if it rejects.
+async function start(app, file, { wait, open = openInBackground, everyMs = 1000 }) {
+  for (let deadline = Date.now() + 15000; ; await sleep(everyMs)) {
+    const looked = Date.now();
+    await wait();
+    const began = Date.now();
+    deadline += began - looked;
     try {
-      await openInBackground(app, file);
-      return;
+      await open(app, file);
+      return began;
     } catch (error) {
       if (Date.now() > deadline) throw error;
     }
@@ -281,10 +287,10 @@ const updaterRuns = (find = () => run("pgrep", ["-x", UPDATER])) => find().then(
 });
 
 // Waits until Live's updater doesn't run, since a Live started meanwhile stops at a message, and
-// says so if it did. Call it once Live has quit, just before the start. An updater that starts
-// only after that is missed (live-notes.md); waitUp then names the message if it comes up. A look
-// that fails is taken again. Throws if after `timeout` the updater still runs, or the looks still
-// fail, so that Live never starts while it can't be told.
+// says so if it did. Call it once Live has quit, just before each try to start Live. An updater
+// that starts only after that is missed (live-notes.md); waitUp then names the message if it
+// comes up. A look that fails is taken again. Throws if after `timeout` the updater still runs,
+// or the looks still fail, so that Live never starts while it can't be told.
 async function waitForUpdate(say, { runs = updaterRuns, timeout = UPDATE_MS, everyMs = 200 } = {}) {
   const began = Date.now();
   let seen = false;
@@ -439,9 +445,7 @@ async function main(argv) {
     });
     let ms;
     try {
-      await waitForUpdate(say);
-      const began = Date.now();
-      await start(app, file);
+      const began = await start(app, file, { wait: () => waitForUpdate(say) });
       ms = await waitUp(live, began, file);
     } finally {
       if (display) display.stop();
@@ -472,4 +476,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, stop, SUITE, installedLives, readApp, chooseLive };
+module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, start, waitForUpdate, updaterRuns, stop, SUITE, installedLives, readApp, chooseLive };

@@ -44,13 +44,16 @@ Live does something unexpected.
   quit sent to that Live did nothing for 10 s, so `relaunch.js` killed it, and the next start
   was a normal one (Live 13.0b32, macOS 26.7.2, Apple silicon, with a stand-in process of that
   name, not a real update).
-  `relaunch.js` looks for the updater just before the start. While it runs, or while the look
-  fails, `relaunch.js` waits, up to 60 s, and then fails without starting Live. It doesn't look
-  for an update that is ready but whose updater hasn't started, so it misses that one: Live can
-  start before the updater does. Then either Live stops at the message, `relaunch.js` names it,
+  `relaunch.js` looks for the updater just before each try to start Live. While it runs, or
+  while the look fails, `relaunch.js` waits, up to 60 s, and then fails without starting Live. It
+  doesn't look for an update that is ready but whose updater hasn't started, so it misses that
+  one: Live can start before the updater does. Then either Live stops at the message, `relaunch.js` names it,
   and a second run recovers, or Live starts, the updater gives up, and the update isn't
-  installed that time, which `relaunch.js` doesn't say. Pairing the 46 updates with 91
-  relaunches in the same logs puts the look before the updater in about half of the cases.
+  installed that time, which `relaunch.js` doesn't say. While Live starts, `relaunch.js` looks for
+  the updater about every 2 s, so one that runs for less can go unseen. If Live stopped at the
+  message then, `relaunch.js` would end after 90 s without naming it (read from the code, not seen
+  in Live). Pairing the 46 updates with 91 relaunches in the same logs puts the look before the
+  updater in about half of the cases.
   If the updater runs while the new Live doesn't answer, `relaunch.js` reads Live's windows for
   that message while it goes on asking Live (`window-text.js`). A read that takes over 30 s is
   ended with all it started, and tried again. With a `screencapture` that never returned,
