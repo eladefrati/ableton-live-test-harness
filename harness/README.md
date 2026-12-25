@@ -308,21 +308,37 @@ projects whose checks it runs beside it.
   (`captures.js`). It resolves once the recording has started, with
   `{file, pid, stop(), done()}`. `pid` is the recording helper's. `stop()` ends the
   recording now, and `done()` waits for it to end by itself. Both resolve with
-  `{file, seconds, bytes}`, the video's length and size, and `early`, the reason, when it
-  ended before it was stopped. A window recording ends when its window closes (a relaunch of
-  Live closes the main window), moves or changes size, and `early` says which. A check that
-  moves a plug-in's window (`moveTo`) records with `screen` instead (`cli.js video --screen`).
+  `{file, seconds, bytes}`, the video's length and size, `early`, the reason, when it ended
+  before it was stopped, and `window`, below. A window recording ends when its window closes (a
+  relaunch of Live closes the main window).
   A window is recorded alone, as `captureWindow` captures it: behind other windows, without
   the overlay's glow and pill, and without the menus, dialogs, and other windows that open
   over it, each a window of its own. One attached to it as a child window (AppKit's
-  `addChildWindow`) shows with it. The part of a window that is off its display is black, and
-  nothing in the result says so. The screen has everything on it, those, the glow, the
+  `addChildWindow`) shows with it. The screen has everything on it, those, the glow, the
   pill, and other apps included. The pointer shows in both.
-  It records H.264 at up to 30 frames a second, at the data rate the Mac's encoder picks.
-  Measured with Live idle or playing, the rate is about 0.1 MB a second for Live's window on
-  a 2x display and 0.2 for that display on an Intel Mac. On an Apple-silicon Mac it is 0.46
-  and 0.75. So a recording of the default 10 minutes can reach about 280 MB for a window and
-  450 MB for the screen. More movement costs more.
+  A recording keeps its window in the picture, wherever that goes, and `window` says what it did
+  to it. It is left out when it did nothing:
+
+  - `movedOntoDisplay`: the window was partly off its display, and was moved onto it before the
+    recording. `resizedToFit`, `[w, h]` in points, says that it was also made smaller. `putBack`
+    says whether it is back where it was. It isn't when something else moved it meanwhile.
+  - `cut`: it is too large for its display and can't be made smaller, or moved, so the video has
+    only what the display shows.
+  - `followed` and `resized`: how many times it moved or changed size. The video keeps its size, so
+    a window that changed is scaled whole into it, with black beside it.
+  - `movedBackOntoDisplay`: how many times it was moved back after it left its display.
+  - `broughtBack` and `hidden`: how many times it was brought back after it was hidden, minimised
+    or on another Space, and for how many seconds it was hidden. The video stays on its last
+    picture meanwhile. Bringing it back can bring Live to the front. That is done 3 times at the
+    most, one before the recording included, and after that the video stays on its last picture
+    until the window shows again.
+
+  Moving a window and showing a minimised one need Accessibility for the terminal app. Without
+  it, a window that is partly off its display is recorded as `cut`.
+  It records H.264 at up to 30 frames a second, at 1 Mbit a second on average, or 0.12 bits a
+  second for each pixel if that is more. Measured with Live playing on a 2x display on an Intel
+  Mac, that is about 0.1 MB a second for Live's window, a plug-in's, and the display alike. So a
+  recording of the default 10 minutes is about 60 MB. One that hardly changes is smaller.
   Several recordings can run at once, 21 at most. Each after the first runs from a copy of the
   helper, deleted as it ends.
   It builds the helper first, then wakes the display, and keeps it on while it records. A
@@ -339,13 +355,12 @@ projects whose checks it runs beside it.
   A recorder still waiting for macOS's list of windows by then ends at once, with no file.
   A run whose stderr goes to a process still reading it, such as a check that started the
   run, records on. The file is whole each time. A run that fails or is killed still leaves
-  the video up to then, and need not wait for it. A helper killed itself leaves its file
-  whole too. One it was writing in the captures folder stays there under its hidden name, in
+  the video up to then, and need not wait for it. A helper killed itself leaves a file that can
+  be read, without about its last half second. One it was writing in the captures folder stays there under its hidden name, in
   `.unfinished`, until the folder's prune deletes it (`captures.js`). The helper runs in a
   session of its own, a process group with no terminal, so Ctrl-C on the run doesn't reach
   it. The run stops it. A plug-in's own window shows only while Live is in front (ADR-0008),
-  so recording it needs Live in front throughout. While Live isn't, the video is black, and
-  the result doesn't say so.
+  so recording it brings Live to the front whenever another app takes it, up to the 3 times.
   `videoFrame(file, seconds, png)` saves the frame the video shows at that time. It resolves
   with `{file, at, w, h, seconds}`, where `seconds` is the video's length. `videoFrame` is
   how an agent, which can't watch a video, sees what a video shows. With no `png`, the frame
@@ -622,15 +637,15 @@ projects whose checks it runs beside it.
   - The window of Apple's AUDelay for 4 s, on a track of the check's own, with Live in front.
     Dry/Wet Mix goes from 20 % to 80 % after 2 s, and a frame from each half must show its value.
   - The same window for 4 s, with another app brought to the front so that, about 3 s in, Live
-    hides it and the video stands still, black. The comparison of its frames must say that it froze.
+    hides it and the video stands still. The comparison of its frames must say that it froze.
   - Three videos of Live's main window at once, for 3 s each, the last started while the
     others record. None may end early, and macOS must be told that each has stopped.
   - A video around a command that runs 3 s and exits 3. The status must come back.
   - Videos of the window and of the display stopped as soon as they record, and one around a
     command that ends at once. Each must stop then, with its file finished.
   - Recordings by two copies of the helper, one that ignores the stream saying that it
-    captures and one that ignores its first picture. A stop waits for both, so each must fail
-    within 15 s of saying that it records, and say which never came.
+    captures and one that ignores its first picture. A recording begins with both, so neither may
+    say that it records, and each, stopped after 5 s, must say which never came and leave no file.
   - A video around a command given Ctrl-C after 2 s, as a terminal gives it, to the run's
     whole process group. The command takes 1 s to clean up and exits 5. It must get one
     SIGINT, the status must come back, and the video must hold the clean-up. A
@@ -642,15 +657,24 @@ projects whose checks it runs beside it.
   - A video of a window that closes after 2 s, a panel of its own
     (`checks/pointer-target.swift`), and one of such a window that is stopped as it closes. Each
     result must say that the video ended early, and macOS must be told that each has stopped.
-  - A video of AUDelay's window, which the check moves after 2 s. It must end there, say that
-    the window moved, and macOS must be told that it has stopped.
-  - Videos of a green window of the check's own (`checks/recorded-window.swift`), and of each
-    macOS must be told that it has stopped. One that changes size after 2 s must end there and
-    say so. One that changes size just before must be recorded at its new size. One that a
-    single look at it misses (a copy of the helper) must be recorded in full. One with a child
-    window over its left half must show that too.
+  - A video of AUDelay's window for 12 s, which the check moves, and which Live hides as another
+    app comes to the front. It must say both, show a value set while it was hidden, and have no
+    black frame.
+  - Videos of Live's main window, minimised just before one, and with another app's window in
+    full screen during the other. Each must say that the window was brought back.
+  - Videos of a green window of the check's own (`checks/recorded-window.swift`), each of which must
+    be as long as asked, show the window whole, and say what was done to it: one half off its
+    display, one larger than its display, one that is and can't be made smaller, one that moves 3
+    times, one that moves half off its display, one that changes size, and one minimised 4 times.
+    What was moved before the recording must be back afterwards. One that changes size just before
+    must be recorded at its new size. One that a single look at it misses, and one that the list
+    of windows gives places it isn't at (copies of the helper), must be recorded in full, with
+    nothing done to it. One with a child window over its left half must show that too.
   - A video whose run is killed after 3 s. Its helper must end within 15 s, with the file
     whole and 3 s long.
+
+  macOS must be told that each recording has stopped: of the three at once, of the copies of the
+  helper, and of every window that moves, hides, changes, or closes.
 
   Each video must be within 0.6 s of its length. The one around the command must be within
   1.2 s over its length, and the Ctrl-C one at least 2.4 s long. A window's frames must be
@@ -855,7 +879,8 @@ working copy, and one that names the repo does.
   Events: every press, `ui.text`, and `ui.capture` finds the panel through Accessibility
   (ADR-0020) and wakes the display through System Events.
 - For `video.js` and `cli.js video`: macOS 15 or later, Screen Recording for the terminal
-  app, and Automation for System Events, which wakes the display first, as for `capture`.
+  app, and Automation for System Events, which wakes the display first, as for `capture`. To
+  move a window or show a minimised one, Accessibility for the terminal app too.
   For `video-frame`, macOS 15 or later only. A recording that can't wake the display says
   why, and names the Automation permission when System Events refused the terminal app.
 - For a plug-in's own window (`openPluginWindow`, `cli.js plugin-window`): Accessibility for

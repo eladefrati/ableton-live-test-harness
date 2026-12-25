@@ -762,29 +762,30 @@ JUCE says the mouse was dragged (ADR-0025).
   display from idle sleep while it records. A display put to sleep on purpose (`pmset
   displaysleepnow`) still sleeps, up to about a second late, and the video freezes from then
   on, a freeze that `harness/checks/video-record.js` catches by comparing frames.
-- A stream that macOS ends calls back twice, on queues of its own: the stream's error, which has
-  the reason, and the file finished. Nothing orders the two. Seen when a window closed under a
-  stream of its own, the error came first by 26 to 40 ms on an Intel Mac, and either came first,
-  within a few ms, on an Apple silicon one. So `video.swift` takes a file finished before any
-  stop as ended early, and waits up to 2 s for the reason, or else says "The stream ended before
-  it was stopped" (macOS 26). It no longer makes such a stream (below).
 - `video.swift` records a window through its display: a filter that shows only that window, and
   the part of the display the window is on. A stream of the window itself ends with it, and
   macOS isn't told that it has stopped (below), while this one goes on, so `video.swift` looks
-  every 100 ms whether the window is still there, and stops the stream itself once two looks
-  running say that it isn't. macOS was told of
-  the stop for 20 of 20 windows that closed. The picture is the one a stream of the window
-  gives: Live's main window, in front and behind another app, had no pixel different, and a
-  plug-in's window differed only by rounding. A window that Live hides is black, where a stream
-  of the window froze. A window attached to it as a child shows in both. The part of a window
-  that is off its display is black, where a stream of the window gave the whole window, and
-  nothing in the result says so. A window that is minimised ends its recording as one that
-  changed size.
-  A change to a stream's configuration ends its recording, says Apple's header, and did, and
-  once crashed `replayd`. So the part recorded can't follow the window, and a recording whose
-  window moves or changes size ends there with `early`, "The window moved" or "The window
-  changed size". A check that moves a plug-in's window (ADR-0026) records with `--screen`
-  (Live 13.0b32, macOS 26, Intel Mac).
+  30 times a second whether the window is still there, and stops the stream itself once two looks
+  running say that it isn't. macOS was told of the stop for 20 of 20 windows that closed. The
+  picture is the one a stream of the window gives: Live's main window, in front and behind another
+  app, had no pixel different, and a plug-in's window differed only by rounding. A window attached
+  to it as a child shows in both. The part of a window that is off its display is black, and so is
+  a window that Live hides, so `video.swift` moves the window, brings it back, and leaves such
+  pictures out (Live 13.0b32, macOS 26, Intel Mac).
+- A change to a stream's configuration ends a recording that macOS writes
+  (`SCRecordingOutput`), says Apple's header, and did, and once crashed `replayd`. A stream whose
+  pictures the recorder writes itself (`AVAssetWriter`) goes on. So `video.swift` follows a window
+  by changing the part of the display recorded. Pictures of the old part went on for up to 0.2 s
+  after a change, and are left out. A window of another size is scaled into the video's own (macOS
+  26, Intel Mac).
+- macOS's list of windows (`CGWindowListCreateDescriptionFromArray`) gives a window that hasn't
+  moved other places and sizes while macOS slides between Spaces, and while a minimised window comes
+  back, and says that it shows. Two looks 33 ms apart can agree on one. Accessibility gives the
+  window's own place throughout, so `video.swift` asks it before it follows a window (macOS 26).
+- A window fades in as it shows again, and one of a plug-in's that Live hid was part black in its
+  first pictures. So `video.swift` writes none until 0.5 s after it shows (Live 13.0b32, macOS 26).
+- macOS lists no display to record while the display sleeps. `video.swift` then says "No display is
+  available to record window <id> on" (macOS 26).
 - Each capture that macOS isn't told has stopped makes every later one slower. Its recording
   service, `replayd`, tells `systemstatusd` when a capture starts and when it stops, a still's
   too. `systemstatusd` keeps a list, and works through it at each. It can't be ended, by root
@@ -803,9 +804,9 @@ JUCE says the mouse was dragged (ADR-0025).
   it cost 19 s, and a capture or a recording begun meanwhile failed or waited. A 2 s recording
   there cost 9.7 s before `replayd` was killed and 0.18 s after (macOS 26).
 - A plug-in's own window records like Live's main one, title bar included, while Live is in
-  front. With another app in front, Live hides the window: the recording goes on, black. The
-  video is as long as it was asked to be, and nothing in the result says that the window was
-  hidden (Live 13.0b32, macOS 26).
+  front. With another app in front, Live hides the window. A recording then brings Live back to the
+  front, about 1 s after the window was hidden, up to 3 times, and the video stays on its last picture
+  meanwhile. Its result says so in `window` (Live 13.0b32, macOS 26).
 - One recorder of each path: `replayd` tells its clients apart by their program's path. Of two
   to four recorders of one path started at once, one failed within 0.3 s with -3805 ("Failed
   during stream due to application connection being interrupted") and the others never got their
@@ -818,19 +819,14 @@ JUCE says the mouse was dragged (ADR-0025).
   the program itself isn't enough: a second build of the same source, renamed over the first,
   let a recorder lock the new file while another ran from the same path. Recorders stopped at
   once finish their files one after another, about 0.5 s apart (macOS 26, Apple silicon).
-- A recording's file starts before its stream says that it captures: ScreenCaptureKit called
-  `recordingOutputDidStartRecording` 10 to 34 ms before it called back `startCapture`, for a
-  window and for the display. `stopCapture` in between fails with -3808 ("Failed to stop a
-  stream that is already stopped or does not exist") and the stream captures on. So a stop
-  sent as soon as `video.swift` said `recording`, as at the end of `cli.js video -- true`, was
-  lost, and the recording failed 10 s later. The display's first picture came 12 to 24 ms
-  after that callback, a window's just before it, and a recording stopped with no picture
-  fails with "Failed due to failure to process first sample buffer". So `video.swift` holds a
-  stop until the stream captures and its first picture has come, and the video of one stopped
-  at once is about 0.1 s long (macOS 26, Intel Mac). When one of the two never comes, the
-  recorder ends 10 s after the stop with status 1 and says which: "no picture came. The
-  display may be asleep", or "the stream never said that it captures" (seen with a copy of the
-  helper that ignores one of them).
+- A stream's first picture and its word that it captures (`startCapture`'s callback) come in either
+  order: the display's first picture came 12 to 24 ms after that word, a window's just before it.
+  `stopCapture` before that word fails with -3808 ("Failed to stop a stream that is already stopped
+  or does not exist") and the stream captures on. So `video.swift` says `recording` once it has both,
+  and the video of one stopped at once is 0.2 s long (macOS 26, Intel Mac). When one of the two never
+  comes, the recorder ends once it is told to stop, with status 1 and no file, and says which: "no
+  picture came. The display may be asleep", or "the stream never said that it captures" (seen with a
+  copy of the helper that ignores one of them). `recordVideo` gives up after 15 s.
 - macOS's list of windows, which a recorder asks for before it records, can fail to come. It
   gave no answer within 45 s after about 150 recordings in half an hour, while macOS's
   `systemstatusd` used a whole core (macOS 26, Apple silicon). A recorder that watched its run
@@ -910,10 +906,9 @@ JUCE says the mouse was dragged (ADR-0025).
   its edge. A device whose frame isn't wholly inside Live's window is refused before
   anything is captured, with an error that names it and says to bring it into view (seen in
   unit tests, not made to happen in Live).
-- A video that ScreenCaptureKit writes doesn't say its pixels per point, and its frames read as
-  72 dpi. So `video.swift` writes the scale into each finished video, as a metadata item of its
-  own, and `video-frame` gives its PNG that resolution on any Mac. A video whose recorder was
-  killed has none, and its frames read as 72 dpi (macOS 26).
+- A video doesn't say its pixels per point, and its frames read as 72 dpi. So `video.swift` writes
+  the scale into each video, as a metadata item of its own, and `video-frame` gives its PNG that
+  resolution on any Mac. A killed recorder's video has it too (macOS 26).
 - `openrsync` with `--remove-source-files`, failing on one listed file it couldn't read,
   copied the other file it was given but didn't delete its source, and exited non-zero.
   `remote.sh` names what it copied, and a later run finds that name already on this Mac.
