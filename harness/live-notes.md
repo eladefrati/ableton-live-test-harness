@@ -789,6 +789,8 @@ JUCE says the mouse was dragged (ADR-0025).
 - `AVAssetWriter` finishes a fragment only as pictures come. A recorder killed 4 s after the last
   picture left a video of 0.5 s, so `video.swift` writes the last picture again twice a second (macOS
   26, Intel Mac).
+- macOS is told that a killed recorder's capture has stopped a few seconds after the kill, not at
+  once (macOS 26, Intel Mac).
 - macOS lists no display to record while the display sleeps. `video.swift` then says "No display is
   available to record window <id> on" (macOS 26).
 - Each capture that macOS isn't told has stopped makes every later one slower. Its recording

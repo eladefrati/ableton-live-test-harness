@@ -47,7 +47,8 @@ and it marks every run log as made with uncommitted changes.
    stops the stream itself. A stream of the window ends with it, and macOS is then never told
    that the capture has stopped, which makes every later capture on that Mac slower.
    **The recording deals with where the window is, and its result says what was done.** Nothing
-   is refused, and nothing but the window's closing ends it early:
+   but the window's closing ends it early, and one window is refused: one that no display shows
+   any of and that can't be moved onto one, since there is nothing to record.
    - A window partly off its display is moved fully onto it before the recording starts, and one
      too big for it is made to fit. It is put back where it was afterwards, if it is still where
      the recorder put it, by the last of its recordings to end. One that can't be made smaller is recorded as far as the display
