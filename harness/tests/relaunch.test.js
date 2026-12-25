@@ -5,8 +5,7 @@ const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
-const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, updateRuns, updateReady, pendingUpdate, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
+const { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, SUITE, installedLives, readApp, chooseLive } = require("../relaunch.js");
 const { Live } = require("../live.js");
 const { encode, decode } = require("../osc.js");
 const { tempFolder } = require("./temp-folder.js");
@@ -120,142 +119,59 @@ test("waitUp asks Live once more at the end of its time if the updater ran, and 
   await assert.rejects(waitUp(live(), Date.now(), __filename, { system: startingMac([]), timeout: 500 }), /AbletonOSC didn't answer/);
 });
 
-// waitForUpdate on a machine where looks[0] is what of an update runs at its first look
-// (updateRuns), or the error it fails with, looks[1] at its second, and so on, the last staying:
-// what it says, the apps it asks about, how many looks are left, and its promise.
-const UPDATER = { updater: true, connector: false };
-const CONNECTOR = { updater: false, connector: true };
-const NOTHING = { updater: false, connector: false };
-function waitingFor([...looks], { pending = null, ...options } = {}) {
-  const said = [];
-  const asked = new Set();
-  const runs = async (app) => {
-    asked.add(app);
+// waitForUpdate on a machine where looks[0] is whether the updater runs at its first look, or the
+// error that look fails with, looks[1] at its second, and so on, the last staying: what it says,
+// how many looks it took, and its promise.
+function waitingFor([...looks], options = {}) {
+  const wait = { said: [], looks: 0 };
+  const runs = async () => {
+    wait.looks++;
     const look = looks.length > 1 ? looks.shift() : looks[0];
     if (look instanceof Error) throw look;
     return look;
   };
-  return { said, asked, left: () => looks.length, waited: waitForUpdate(pending, (text) => said.push(text), { runs, everyMs: 5, ...options }) };
+  wait.waited = waitForUpdate((text) => wait.said.push(text), { runs, everyMs: 5, ...options });
+  return wait;
 }
-const APP = "/Applications/Ableton Live 12 Standard.app";
+const FAILED = new Error("no more processes");
 
-test("waitForUpdate says nothing and goes on after one look when no update is pending and no updater runs", async () => {
-  // The connector runs for the first seconds of every Live, with no update.
-  for (const look of [NOTHING, CONNECTOR]) {
-    const { said, asked, waited } = waitingFor([look, UPDATER]);
-    await waited;
-    assert.deepEqual([said, [...asked]], [[], [null]]);
-  }
+test("waitForUpdate says nothing and goes on after one look when Live's updater doesn't run", async () => {
+  const wait = waitingFor([false, true]);
+  await wait.waited;
+  assert.deepEqual([wait.said, wait.looks], [[], 1]);
 });
 
-test("waitForUpdate waits until Live's updater has ended, and says so, whether or not an update was pending", async () => {
-  for (const pending of [null, APP]) {
-    const { said, waited } = waitingFor([UPDATER, UPDATER, NOTHING], { pending });
-    await waited;
-    assert.equal(said.length, 2);
-    assert.match(said[0], /^info an update of Live is being put in place: waiting up to 60 s for it to finish/);
-    assert.match(said[1], /^info the update has finished, after \d+\.\d s$/);
-  }
+test("waitForUpdate waits until Live's updater has ended, and says so", async () => {
+  const wait = waitingFor([true, true, false]);
+  await wait.waited;
+  assert.equal(wait.looks, 3);
+  assert.equal(wait.said.length, 2);
+  assert.match(wait.said[0], /^info an update of Live is being put in place: waiting up to 60 s for it to finish$/);
+  assert.match(wait.said[1], /^info the update has finished, after \d+\.\d s$/);
 });
 
-test("waitForUpdate with an update pending waits for the connector to start the updater, and for that to end", async () => {
-  const { said, asked, waited } = waitingFor([CONNECTOR, CONNECTOR, UPDATER, UPDATER, NOTHING], { pending: APP });
-  await waited;
-  assert.match(said.at(-1), /the update has finished/);
-  assert.deepEqual([...asked], [APP]);
+test("waitForUpdate throws at its limit with the updater still running", async () => {
+  await assert.rejects(waitingFor([true], { timeout: 30 }).waited, /still being put in place after 0\.03 s.*Live isn't started.*run relaunch\.js again/);
 });
 
-test("waitForUpdate starts Live when the connector starts no updater within its time", async () => {
-  const { said, waited } = waitingFor([CONNECTOR], { pending: APP, connectorMs: 30 });
-  await waited;
-  assert.match(said.at(-1), /^info no updater has started after \d+\.\d s: starting Live$/);
+test("waitForUpdate looks again after a look that failed, and throws at its limit if it still can't tell", async () => {
+  const seen = waitingFor([true, FAILED, true, false]);
+  await seen.waited;
+  assert.equal(seen.looks, 4);
+  assert.match(seen.said.at(-1), /the update has finished/);
+  const quiet = waitingFor([FAILED, FAILED, false]);
+  await quiet.waited;
+  assert.deepEqual([quiet.said, quiet.looks], [[], 3]);
+  await assert.rejects(waitingFor([FAILED], { timeout: 30 }).waited, /Can't tell whether an update of Live is being put in place: no more processes.*Live isn't started/);
 });
 
-test("waitForUpdate throws at its limit only with the updater still running", async () => {
-  const { waited } = waitingFor([UPDATER], { timeout: 30 });
-  await assert.rejects(waited, /still being put in place after 0\.03 s.*Live isn't started.*run relaunch\.js again/);
-  await waitingFor([CONNECTOR], { pending: APP, timeout: 10, connectorMs: 30 }).waited;
-});
-
-test("updateRuns tells the updater, and the connector of the app given only, from one listing", async () => {
-  const connector = (app) => `${app}/Contents/App-Resources/Extensions/WebConnector/Ableton Web Connector`;
-  const other = "/Applications/Ableton Live 12 Standard.app.Old";
-  const updater = "/private/var/folders/x/T/tmpabc/Ableton Swapper";
-  let listings = 0;
-  const of = (...lines) => updateRuns(APP, async () => { listings++; return `${["/sbin/launchd", ...lines].join("\n")}\n`; });
-  assert.deepEqual(await of(connector(APP), updater), { updater: true, connector: true });
-  assert.deepEqual(await of(connector(APP)), CONNECTOR);
-  assert.deepEqual(await of(connector(other), `${updater} Two`), NOTHING);
-  assert.equal(listings, 3);
-});
-
-test("updateRuns finds the connector of an app whose path isn't ASCII, whatever the locale", async (t) => {
-  // ps gives a program's name as it was started; each app's name is written in either Unicode form.
-  const { LANG, LC_ALL, LC_CTYPE } = process.env;
-  t.after(() => { for (const [name, value] of Object.entries({ LANG, LC_ALL, LC_CTYPE })) if (value !== undefined) process.env[name] = value; });
-  for (const name of ["LANG", "LC_ALL", "LC_CTYPE"]) delete process.env[name];
-  const app = `/Applications/M\u00fcsik ${process.pid}/Ableton Live 12 Standard.app`;
-  const child = spawn("/bin/sleep", ["30"], { argv0: `${app}/Contents/Ableton Web Connector`, stdio: "ignore" });
-  t.after(() => child.kill());
-  await new Promise((resolve) => child.once("spawn", resolve));
-  assert.equal((await updateRuns(app)).connector, true);
-  assert.equal((await updateRuns(app.normalize("NFD"))).connector, true);
-});
-
-test("a look at what runs that fails isn't taken for nothing running", async () => {
-  await assert.rejects(updateRuns(APP, async () => { throw new Error("no more processes"); }), /no more processes/);
+test("updaterRuns doesn't take a look that fails for no updater running", async () => {
   // pgrep exits with 1 when nothing matches, and with another status or none when it fails.
   const failing = (code) => () => Promise.reject(new Error("pgrep failed", { cause: { code } }));
   assert.equal(await updaterRuns(failing(1)), false);
   assert.equal(await updaterRuns(async () => "101\n"), true);
   await assert.rejects(updaterRuns(failing(3)), /pgrep failed/);
   await assert.rejects(updaterRuns(failing("EAGAIN")), /pgrep failed/);
-});
-
-test("waitForUpdate looks again after a look that failed, and throws at its limit if it still can't tell", async () => {
-  const failed = new Error("no more processes");
-  const seen = waitingFor([UPDATER, failed, UPDATER, NOTHING]);
-  await seen.waited;
-  assert.equal(seen.left(), 1);
-  assert.match(seen.said.at(-1), /the update has finished/);
-  const quiet = waitingFor([failed, NOTHING]);
-  await quiet.waited;
-  assert.deepEqual(quiet.said, []);
-  await assert.rejects(waitingFor([failed], { timeout: 30 }).waited, /Can't tell whether an update of Live is being put in place: no more processes.*Live isn't started/);
-});
-
-test("pendingUpdate is the Live that ran, or the one about to start if none did, when its connector had an update ready", async (t) => {
-  const folder = tempFolder(t);
-  const ready = "INFO:2030-01-02 03:04:05,678:abl.webconnector.main:Start\nINFO:2030-01-02 03:04:06,678:abl.webconnector.main:Notifying Live that the update is ready to apply\n";
-  // Each app's preferences folder is found before Live quits: the update then changes its version.
-  let updated = false;
-  const folderOf = async (app) => path.join(folder, `${path.basename(app)}${updated ? " new" : ""}`);
-  for (const name of ["Old.app", "New.app"]) fs.mkdirSync(path.join(folder, name));
-  const pending = async (running, app) => {
-    updated = false;
-    const find = await pendingUpdate(running, app, folderOf);
-    updated = true;
-    return find();
-  };
-  assert.equal(await pending("/A/Old.app", "/A/New.app"), null);
-  fs.writeFileSync(path.join(folder, "Old.app", "wc.log"), ready);
-  assert.equal(await pending("/A/Old.app", "/A/New.app"), "/A/Old.app");
-  assert.equal(await pending(null, "/A/New.app"), null);
-  assert.equal(await pending(null, "/A/Old.app"), "/A/Old.app");
-  assert.equal(await (await pendingUpdate(null, "/A/Old.app", async () => { throw new Error("no Info.plist"); }))(), null);
-});
-
-test("updateReady reads the last session of the connector's log only", (t) => {
-  const log = path.join(tempFolder(t), "wc.log");
-  const line = (text) => `INFO:2030-01-02 03:04:05,678:abl.webconnector.${text}\n`;
-  const started = line("main:Start");
-  const ready = line("main:Notifying Live that the update is ready to apply");
-  const written = (text) => { fs.writeFileSync(log, text); return updateReady(log); };
-  assert.equal(written(started + ready + line("main:Waiting for Live to terminate")), true);
-  assert.equal(written(`${started}${ready}${line("main:End")}`), true);
-  assert.equal(written(started + ready + started), false);
-  assert.equal(written(started + line("auto_updates:Found update to 12.4.5")), false);
-  assert.equal(updateReady(`${log}.missing`), false);
 });
 
 test("answerFor discards changes and deletes temp recordings, and knows no other dialog", () => {

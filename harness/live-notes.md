@@ -29,18 +29,13 @@ Live does something unexpected.
   retries a failed start for 15 s.
 - While Live starts, AbletonOSC can answer while the LOM still reports a dialog with no
   message. The dialog is gone a second later. `relaunch.js` waits for it to go.
-- With an update ready, `wc.log` in Live's preferences folder says "Notifying Live that the
-  update is ready to apply". It did all 46 times an updater was started in one Mac's logs (Live
-  12.0 to 13.0b31). Live's own log says "WebConnector: auto-update ready", but not in the
-  versions before 12.2.5, and it can come many seconds later. Once that Live has quit,
-  `Ableton Web Connector`, a program inside the app, starts the updater, a process named
-  `Ableton Swapper`, and ends. The updater swaps the app for the updated copy beside it
+- Live puts a downloaded update in place once it has quit. Its updater, a process named
+  `Ableton Swapper`, swaps the app for the updated copy beside it
   (`.<Live's app name>_updated.app`) and deletes the old app, which takes nearly all of its
-  time. In one Mac's logs (`Swapper.txt` and `wc.log` in the preferences folders, Live 12.0 to
-  13.0b32) it ran 45 times. Most runs took 2 to 5 s, and the longest that finished took 15 s.
+  time. In one Mac's logs (Live 12.0 to 13.0b31) it started 0.3 to 2.1 s after Live's exit, 1.0 s
+  at the median of 46 updates. Most runs took 2 to 5 s, and the longest that finished took 15 s.
   Two gave up because Live was running, one of them after 40 minutes, and after the other the
-  updated copy stayed beside the app. The connector also runs for about the first 11 s of every
-  Live, with no update. In 82 quits while it ran, it ended 4.3 s after the quit at the latest.
+  updated copy stayed beside the app.
 - A Live started while a process named `Ableton Swapper` runs stops at "There is an automatic
   update of Live currently in progress. Press OK to close this dialog and then wait a few
   moments before trying to restart Live again." It stays there after the process has ended.
@@ -49,14 +44,13 @@ Live does something unexpected.
   quit sent to that Live did nothing for 10 s, so `relaunch.js` killed it, and the next start
   was a normal one (Live 13.0b32, macOS 26.7.2, Apple silicon, with a stand-in process of that
   name, not a real update).
-  `relaunch.js` waits before the start until no updater runs, up to 60 s, and then fails
-  without starting Live. It fails so too when its looks at what runs have failed until then.
-  If `wc.log` has an update ready in the last session of the Live it quit, or of the Live to
-  start if none ran, it also waits for that Live's connector to start the updater, for up to
-  10 s. Without that line and with no updater running it doesn't wait, so a copy an earlier
-  update left doesn't matter.
-  It finds the connector by its path in `ps`, which writes characters that aren't ASCII escaped
-  when the locale isn't a UTF-8 one, so it gives `ps` one.
+  `relaunch.js` looks for the updater just before the start. While it runs, or while the look
+  fails, `relaunch.js` waits, up to 60 s, and then fails without starting Live. It doesn't look
+  for an update that is ready but whose updater hasn't started, so it misses that one: Live can
+  start before the updater does. Then either Live stops at the message, `relaunch.js` names it,
+  and a second run recovers, or Live starts, the updater gives up, and the update isn't
+  installed that time, which `relaunch.js` doesn't say. Pairing the 46 updates with 91
+  relaunches in the same logs puts the look before the updater in about half of the cases.
   If the updater runs while the new Live doesn't answer, `relaunch.js` reads Live's windows for
   that message while it goes on asking Live (`window-text.js`). A read that takes over 30 s is
   ended with all it started, and tried again. With a `screencapture` that never returned,

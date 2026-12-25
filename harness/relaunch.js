@@ -38,8 +38,8 @@
 // stopped that Live.
 //
 // A Live started while an update of it is being put in place stops at a message saying so. So
-// the run waits for an update that is running, or that the Live that quit had ready, to finish
-// before it starts Live, up to UPDATE_MS, and fails with Live not started if it goes on longer.
+// the run waits for an update that is already running to finish before it starts Live, up to
+// UPDATE_MS, and fails with Live not started if it goes on longer.
 // If the message comes up all the same, the run names it and stops, with Live left as it is;
 // another run stops that Live and starts the new one.
 
@@ -58,10 +58,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const HANG_MS = 10000; // Live exited about 3 s after the last answer in every run measured
 const START_MS = 90000;
 const WARM_MS = 30000;
-// The updater took 2 to 5 s in most of 45 runs, and 15 s in the longest that finished; the
-// connector ended at most 4.3 s after Live had quit, in 82 quits (live-notes.md).
+// The updater took 2 to 5 s in most of 45 runs, and 15 s in the longest that finished (live-notes.md).
 const UPDATE_MS = 60000;
-const CONNECTOR_MS = 10000;
 const SUITE = "/Applications/Ableton Live 12 Suite.app";
 const RECOVERY_DATA = ["CrashRecoveryInfo.cfg", "Undo", "BaseFiles"];
 // Saved by Live 12.4.25b1; Suite 12.4.3 opens it too.
@@ -72,9 +70,6 @@ const LOCAL = path.join(__dirname, "local.json");
 // The program that puts a downloaded update in place once Live has quit. A Live started while
 // it runs stops at a message with this text, which isn't a LOM dialog (live-notes.md).
 const UPDATER = "Ableton Swapper";
-// The program, inside the Live app, that downloads and prepares an update and starts UPDATER
-// once Live has quit. It also runs for the first seconds of every Live, with no update.
-const CONNECTOR = "Ableton Web Connector";
 const UPDATE_MESSAGE = /automatic update of Live currently in progress/;
 
 // The Lives in /Applications, by path.
@@ -285,77 +280,32 @@ const updaterRuns = (find = () => run("pgrep", ["-x", UPDATER])) => find().then(
   throw error;
 });
 
-// ps escapes the characters that aren't ASCII unless the locale is a UTF-8 one, and a job started
-// by launchd or a bare ssh command has none.
-const listPrograms = () => run("ps", ["-axo", "comm="], { env: { ...process.env, LC_ALL: "en_US.UTF-8" } });
-
-// What runs of an update: { updater, connector }, the connector only if it is the one of the
-// Live at `app`; with no `app` it isn't looked for. Both are read from one listing of the
-// programs, since the connector ends just after it has started the updater, so that a look for
-// one and then the other could miss both. Rejects if it can't tell.
-async function updateRuns(app, list = listPrograms) {
-  if (!app) return { updater: await updaterRuns(), connector: false };
-  // One path can be written in two Unicode forms.
-  const programs = (await list()).normalize("NFC").split("\n");
-  const inside = `${app}/`.normalize("NFC");
-  return {
-    updater: programs.some((program) => path.basename(program) === UPDATER),
-    connector: programs.some((program) => path.basename(program) === CONNECTOR && program.startsWith(inside)),
-  };
-}
-
-// Whether the last session in a connector's log `file` had an update ready, which is put in place
-// once that Live has quit. False if there is no log to read.
-function updateReady(file) {
-  let log;
-  try {
-    log = fs.readFileSync(file, "utf8");
-  } catch {
-    return false;
-  }
-  return log.slice(log.lastIndexOf("abl.webconnector.main:Start\n")).includes("abl.webconnector.main:Notifying Live that the update is ready to apply\n");
-}
-
-// Resolves with a function that gives the path of the Live whose update is pending, or null:
-// `running`, the Live this run quits, or `app`, the one it starts, when none ran, since that one
-// may have quit a moment before. Call this before Live quits, since an update changes the app's
-// version, which names its preferences folder, and the function once it has.
-async function pendingUpdate(running, app, folderOf = preferencesFolder) {
-  const live = running || app;
-  const folder = await folderOf(live).catch(() => null);
-  return () => (folder && updateReady(path.join(folder, "wc.log")) ? live : null);
-}
-
-// Waits until no update of Live is being put in place, which a Live started meanwhile would
-// stop at, and says so if there is one. Call it once Live has quit. `pending` is the path of the
-// Live whose update is pending, or null (pendingUpdate). Then its connector is waited
-// for too, until it has started the updater, for up to `connectorMs`. With nothing pending and
-// no updater running this is one look. A look that fails is taken again. Throws if after
-// `timeout` the updater itself still runs, or the looks still fail.
-async function waitForUpdate(pending, say, { runs = updateRuns, timeout = UPDATE_MS, connectorMs = CONNECTOR_MS, everyMs = 200 } = {}) {
+// Waits until Live's updater doesn't run, since a Live started meanwhile stops at a message, and
+// says so if it did. Call it once Live has quit, just before the start. An updater that starts
+// only after that is missed (live-notes.md); waitUp then names the message if it comes up. A look
+// that fails is taken again. Throws if after `timeout` the updater still runs, or the looks still
+// fail, so that Live never starts while it can't be told.
+async function waitForUpdate(say, { runs = updaterRuns, timeout = UPDATE_MS, everyMs = 200 } = {}) {
   const began = Date.now();
-  const took = () => `${((Date.now() - began) / 1000).toFixed(1)} s`;
-  const connecting = ({ connector }) => pending !== null && connector;
-  const look = () => runs(pending).catch((error) => ({ failed: error.message }));
-  let updated = false;
-  let told = false;
-  for (let now = await look(); now.failed !== undefined || now.updater || connecting(now); now = await look()) {
-    updated = updated || now.updater === true;
-    if (!told && now.failed === undefined) {
-      say(`info an update of Live is being put in place: waiting up to ${timeout / 1000} s for it to finish`);
-      told = true;
+  let seen = false;
+  for (;;) {
+    let failure = null;
+    try {
+      if (!(await runs())) break;
+      if (!seen) say(`info an update of Live is being put in place: waiting up to ${timeout / 1000} s for it to finish`);
+      seen = true;
+    } catch (error) {
+      failure = error;
     }
-    const connectorOnly = now.failed === undefined && !now.updater;
-    if (connectorOnly && Date.now() - began >= connectorMs) break;
-    if (!connectorOnly && Date.now() - began >= timeout) {
-      throw new Error((now.failed === undefined
-        ? `An update of Live is still being put in place after ${timeout / 1000} s, and a Live started meanwhile stops at a message saying so`
-        : `Can't tell whether an update of Live is being put in place: ${now.failed}`)
+    if (Date.now() - began >= timeout) {
+      throw new Error((failure
+        ? `Can't tell whether an update of Live is being put in place: ${failure.message}`
+        : `An update of Live is still being put in place after ${timeout / 1000} s, and a Live started meanwhile stops at a message saying so`)
         + ". Live isn't started: run relaunch.js again once the update is done");
     }
     await sleep(everyMs);
   }
-  if (told) say(updated ? `info the update has finished, after ${took()}` : `info no updater has started after ${took()}: starting Live`);
+  if (seen) say(`info the update has finished, after ${((Date.now() - began) / 1000).toFixed(1)} s`);
 }
 
 // Reads Live's windows over and over, in the background, until UPDATE_MESSAGE is among their
@@ -477,7 +427,6 @@ async function main(argv) {
   try {
     // Built before Live is quit, so a plug-in that can't be found or read leaves Live as it is.
     const plugin = name ? await buildPluginSet(name) : null;
-    const pending = await pendingUpdate(running, app);
     if (pids.length === 1) await stop(live, pids[0], forceKill, say);
     else say("info Live is not running");
     discardRecovery(await preferencesFolder(app), say);
@@ -490,7 +439,7 @@ async function main(argv) {
     });
     let ms;
     try {
-      await waitForUpdate(pending(), say);
+      await waitForUpdate(say);
       const began = Date.now();
       await start(app, file);
       ms = await waitUp(live, began, file);
@@ -523,4 +472,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, updateRuns, updateReady, pendingUpdate, stop, SUITE, installedLives, readApp, chooseLive };
+module.exports = { answerFor, tempProjectsSince, crashPrefix, parseArgs, warmUp, waitUp, waitForUpdate, updaterRuns, stop, SUITE, installedLives, readApp, chooseLive };

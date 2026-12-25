@@ -392,12 +392,13 @@ projects whose checks it runs beside it.
   recovery data into the preferences folder's `Crash` folder, so Live starts without asking
   to recover. Once the old Live has exited, it deletes that Live's Temp Projects and empties
   the harness's temp folder. It stops at any other dialog, leaving it open.
-  Live puts a downloaded update in place after it quits. `relaunch.js` waits up to 60 s for
-  that to finish before it starts Live, and says so. If it takes longer, `relaunch.js` fails
-  without starting Live. A Live started too soon stops at a message that an update is in
-  progress. If that happens all the same, `relaunch.js` names it and stops with it open. Run it
-  again once the update is done. Reading that message needs Screen Recording for the terminal
-  app.
+  Live puts a downloaded update in place after it quits. If that is under way when
+  `relaunch.js` is about to start Live, it waits up to 60 s for it to finish, and says so. If it
+  takes longer, `relaunch.js` fails without starting Live. An update that begins only after
+  that look is missed. Live can then stop at a message that an update is in progress, which
+  `relaunch.js` names, stopping with it open: run it again once the update is done. Or Live
+  starts and that update isn't installed this time. Reading that message needs Screen Recording
+  for the terminal app.
   Once Live is up, it creates and deletes an audio and a MIDI track (`warmUp`). Live's first
   track after it starts loads the plug-ins of the user's default track. Loading them held
   Live for over 2 s, long enough for a check's next get to time out. `relaunch.js` holds UDP
