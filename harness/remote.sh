@@ -2,7 +2,7 @@
 # Run a command against Live on another Mac: the host named as "remote" in
 # harness/local.json, or LIVE_REMOTE for one run.
 #
-#   harness/remote.sh <repo> <command...>
+#   harness/remote.sh [--wait] <repo> <command...>
 #
 # The repos are the folders beside this harness clone (~/dev for a clone at
 # ~/dev/ableton-live-test-harness), and on the remote the folder at the same path under its
@@ -25,7 +25,8 @@
 # <repo> moved back to this Mac after the command, and so are the stills and
 # videos taken there without a path (harness/captures.js), from the remote's captures folder
 # to this Mac's. One run at a time: a run that finds another one going, or a stopped one's
-# command, copies and runs nothing, names it, and exits with 75.
+# command, copies and runs nothing, names it, and exits with 75. With --wait it waits for that
+# run to end instead, behind those already waiting, and only then copies and runs.
 #
 #   harness/remote.sh ableton-live-test-harness node harness/doctor.js
 #   harness/remote.sh <repo> node tests/live/<check>.js --tempo 97
@@ -33,8 +34,10 @@
 # Who holds the remote's Live: "Running on a second Mac" in harness/README.md.
 set -euo pipefail
 
+wait=0
+if [[ ${1:-} == --wait ]]; then wait=1; shift; fi
 if (( $# < 2 )); then
-  print -u2 "usage: harness/remote.sh <folder beside the harness clone, or product/repo> <command...>"
+  print -u2 "usage: harness/remote.sh [--wait] <folder beside the harness clone, or product/repo> <command...>"
   exit 2
 fi
 repo=$1; shift
@@ -179,13 +182,21 @@ sync() {
 # have been killed while its ssh connected, and another run have begun. That run writes "run"
 # before it looks at command.lock, and a command takes command.lock before it reads "run", so
 # one of the two sees the other and gives way.
+# With --wait the session blocks on each lock in place of giving up: lockf -k gives a lock to its
+# waiters in the order they asked. A waiter whose remote.sh was stopped, or whose Mac is out of
+# reach, still gets its turn there, so the holder of run.lock keeps it only if this script answers
+# "held" with a line within answer_within seconds, and says "kept" then. Without that word this
+# script copies nothing, as one on a Mac that slept through its turn mustn't.
+answer_within=30
 lock_folder='Library/Application Support/ableton-live-test-harness'
 run_name="$repo: ${(j: :)${(q+)@}} (process $$ on ${(%):-%m}, since $(date '+%Y-%m-%d %H:%M:%S %Z'))"
 # rsync makes the repo's folder but not its parent.
 hold="print -r -- ${(q)run_name} > run
 lockf -k -s -t 0 command.lock true || {
   print busy-command; cat command
-  holder=\$(/usr/sbin/lsof -t command.lock) && ps -o pgid= -p \${holder%%[^0-9]*}; exit 0
+  { holder=\$(/usr/sbin/lsof -t command.lock) && ps -o pgid= -p \${holder%%[^0-9]*} } || print unknown
+  (( $wait )) || exit 0
+  lockf -k -s command.lock true || exit
 }
 $(functions is_repo folder_problem outside_git_problem)
 zmodload zsh/datetime
@@ -194,20 +205,71 @@ for folder in ${(q)harness}:1 ${(q)repo}:$in_git; do
   problem=\$(folder_problem \"\$HOME\"/${(q)remote_root}/\${folder%:*} \"\$HOME\"/${(q)remote_root} \${folder##*:})
   if [[ -n \$problem ]]; then print refused; print -r -- \"\$problem\"; exit 0; fi
 done
-mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print -r -- held \$(( EPOCHREALTIME * 1000 )) && cat > /dev/null"
-coproc ssh "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -f -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat run; }"
+mkdir -p ${(q)remote_root} ${(q)${:-$remote_root/$repo:h}} ${main:+${(q)${:-$remote_root/$main}}} && print -r -- held \$(( EPOCHREALTIME * 1000 )) && read -r -t $answer_within && print kept && cat > /dev/null"
+queue= ssh_options=()
+if (( wait )); then
+  queue=" && lockf -k -s run.lock /bin/zsh -f -c ${(q)hold}"
+  # A wait can be long, and one whose connection is gone has to say so.
+  ssh_options=(-o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+fi
+coproc ssh $ssh_options "$host" "mkdir -p ${(q)lock_folder} && cd ${(q)lock_folder} && lockf -k -s -t 0 run.lock /bin/zsh -f -c ${(q)hold} || { [ \$? = 75 ] && echo busy && cat run$queue; }"
 lock_ssh=$!
 exec {to_lock}>&p
 answer= holder= group=
-read -r -p answer || true
+
+how_to_end() {
+  print -r -- "that run's remote.sh is gone; if its command will never end, end it with: ssh $host kill -TERM -- -$group"
+}
+
+# How often a waiting run says that it still waits, in seconds.
+note_every=300
+say_waiting() { print -ru2 "remote.sh: $(date '+%Y-%m-%d %H:%M:%S') $1" }
+
+# Reads the session's next line into answer, saying every note_every seconds what is waited for.
+# Fails once the session has ended. read fails alike at a timeout and at the session's end.
+read_waiting() {
+  local noted=$SECONDS now
+  while ! read -r -t $note_every -p answer; do
+    kill -0 $lock_ssh 2>/dev/null || return 1
+    if (( SECONDS - noted < note_every )); then sleep 0.1; continue; fi
+    noted=$SECONDS
+    # The run in the way may be another by now. A stopped run's command has no run any more.
+    if [[ -z $group ]]; then
+      now=$(ssh "$host" "cat ${(q)lock_folder}/run") && holder=$now
+    fi
+    say_waiting "still waiting after $(( (SECONDS - wait_start) / 60 )) min for $host: $holder"
+  done
+}
+
+if (( wait )); then
+  wait_start=$SECONDS waited=0
+  read_waiting || true
+  while [[ $answer == busy* ]]; do
+    waited=1
+    kind=$answer
+    read -r -p holder || true
+    say_waiting "waiting for another run on $host to end: $holder"
+    if [[ $kind == busy-command ]]; then
+      read -r -p group || true
+      [[ $group != <2-> ]] || print -ru2 "remote.sh: $(how_to_end)"
+    fi
+    answer=
+    read_waiting || true
+  done
+  if (( waited )) && [[ $answer == held\ * ]]; then
+    say_waiting "it has ended; copying and running now, after $(( (SECONDS - wait_start) / 60 )) min"
+  fi
+else
+  read -r -p answer || true
+fi
 if [[ $answer == busy* ]]; then
   read -r -p holder || true
   print -ru2 "remote.sh: another run has $host: $holder"
-  print -u2 "remote.sh: nothing was copied or run; try again once that run's command has ended"
+  print -u2 "remote.sh: nothing was copied or run; try again once that run's command has ended, or run it with --wait"
   # sshd gives each session a process group of its own, so the group is that command, what it
   # started, and the lockf that holds the lock for it.
   if [[ $answer == busy-command ]] && read -r -p group && [[ $group == <2-> ]]; then
-    print -u2 "remote.sh: that run's remote.sh is gone; if its command will never end, end it with: ssh $host kill -TERM -- -$group"
+    print -ru2 "remote.sh: $(how_to_end)"
   fi
   exit 75
 elif [[ $answer == refused ]]; then
@@ -226,6 +288,14 @@ release_lock() {
   wait $lock_ssh || true
 }
 trap release_lock EXIT
+# In a subshell, as writing to a session that has ended is a SIGPIPE.
+(print -u $to_lock keep) 2>/dev/null || true
+kept=
+read -r -p kept || true
+if [[ $kept != kept ]]; then
+  print -u2 "remote.sh: this run didn't take its turn on $host within $answer_within s, and lost it; nothing was copied or run"
+  exit 75
+fi
 # The remote's clock before the first sync, in ms: what a sync writes there is newer.
 copy_start=${answer#held }
 

@@ -874,6 +874,12 @@ JUCE says the mouse was dragged (ADR-0025).
   its lock. One cut off by a lost network or power should keep it until TCP keepalive ends the
   session (7200 s, then 8 probes 75 s apart by `sysctl`), which wasn't waited for (macOS 26, an
   Apple silicon Mac to an Intel one).
+- `remote.sh --wait` waits in the remote's `lockf -k` in place of refusing. `lockf` gave the lock
+  to its waiters in the order they asked, 8 of them in 3 of 3 rounds and 6 in 1 of 1, and `lsof`
+  lists only the holder, not those that wait (macOS 26.7.3 on the Intel Mac of the two). A
+  waiter's `lockf` goes on there after its `ssh` is gone, and still gets its turn. So a run has
+  to answer when its turn comes, within 30 s, and one that doesn't gives the lock up and runs
+  nothing.
 - `screencapture` refuses a file name that starts with a dot ("cannot write file to intended
   destination") and still exits 0. It does write a file inside a hidden folder. It also
   exits 0, saying the same on stderr, when the file's folder doesn't exist or can't be

@@ -858,6 +858,23 @@ run is surely dead, end the lock's holder there to free it sooner:
 covers what runs through `remote.sh`. The rule below on who holds the remote's Live covers the
 rest, and the time between two runs.
 
+With `--wait` before `<repo>`, `remote.sh` waits for the run in its way instead of refusing:
+
+```sh
+harness/remote.sh --wait <repo> node tests/live/<check>.js
+harness/remote.sh --wait <repo> sh -c 'node "$LIVE_HARNESS/relaunch.js" && node tests/live/<check>.js'
+```
+
+Runs that wait go in the order they asked. A run without `--wait` is still refused while others
+wait. A waiting run says on stderr which run it waits for, again every 5 minutes, and when its
+turn has come. It also waits for a stopped run's command, and gives the line that ends it. It
+copies the working copies when its turn comes, so what it checks is what is there then. Another
+run can go between two runs, so give what must run together, such as a relaunch and its check, as
+one command (the second example). A wait that is stopped, with Ctrl-C or a kill, runs nothing and
+keeps no other run out. One whose Mac sleeps or loses its network when its turn comes loses the
+turn after 30 s, and exits with 75 if it goes on later. One that finds its connection gone while
+it waits exits with ssh's status, 255.
+
 The remote only runs checks. Its copies are mirrors, replaced on every run, `.git` included.
 Never edit or commit in them, since the next run discards the work. Changes are made and
 committed on this Mac.

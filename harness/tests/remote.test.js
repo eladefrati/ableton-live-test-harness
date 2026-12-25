@@ -19,6 +19,7 @@ const HOST = "stand-in";
 // "<host>:<path>" argument becomes that path in the remote's home. Each fails as a dropped
 // connection does when its words hold SSH_FAILS or RSYNC_FAILS.
 const SSH = `#!/bin/zsh
+while [[ $1 == -o ]]; do shift 2; done
 shift
 if [[ -n $SSH_FAILS && "$*" == *$SSH_FAILS* ]]; then print -u2 "Connection closed by stand-in"; exit 255; fi
 cd "$THERE" && HOME="$THERE" TMPDIR="$THERE_TMP" exec \\
@@ -87,14 +88,16 @@ function macs(t, clone = ["here", "dev", "ableton-live-test-harness"]) {
       env: environment(env),
     }),
     // remote.sh started with `words`, and `env` added to its environment, and left running: its
-    // process, which leads a process group as a session's does on the remote, its end as `ended`, and as `closed` the end of all it started, with what they wrote.
+    // process, which leads a process group as a session's does on the remote, its end as `ended`, and as `closed` the end of all it started, with what they wrote; `said()`, what it wrote so far.
     startWith: (env, ...words) => {
       const child = spawn("zsh", [remoteSh, ...words], { stdio: ["ignore", "ignore", "pipe"], timeout: RUN_MS, env: environment(env), detached: true });
       let stderr = "";
       child.stderr.on("data", (text) => { stderr += text; });
       const at = (event) => new Promise((resolve) => child.on(event, (status) => resolve({ status, stderr })));
-      return { child, ended: at("exit"), closed: at("close") };
+      return { child, ended: at("exit"), closed: at("close"), said: () => stderr };
     },
+    // Sets a constant of this Mac's remote.sh, such as how often it says that it still waits.
+    set: (name, value) => fs.writeFileSync(remoteSh, read(remoteSh).replace(new RegExp(`^${name}=\\d+$`, "m"), `${name}=${value}`)),
     // Whether a lock of remote.sh's on the remote is free.
     free: (lock) => spawnSync("lockf", ["-k", "-s", "-t", "0", at("there", ...LOCKS, lock), "true"]).status === 0,
   };
@@ -701,5 +704,118 @@ test("remote.sh that can't reach the remote exits with ssh's status, and copies 
   const ran = mac.runWith({ SSH_FAILS: "run.lock" }, "project", "touch", "ran.txt");
   assert.equal(ran.status, 255, ran.stderr);
   assert.match(ran.stderr, /^Connection closed by stand-in/);
+  assert.deepEqual(fs.readdirSync(mac.at("there")), []);
+});
+
+// A run with --wait of "project" that writes `name` at the end of the remote's file "order", once
+// it waits for another run; `env` is added to its environment.
+async function waiting(mac, name, env = {}) {
+  const started = mac.startWith(env, "--wait", "project", "sh", "-c", `echo ${name} >> '${mac.at("there", "order")}'`);
+  await until(`${name} waits`, () => /waiting for another run on stand-in/.test(started.said()));
+  return started;
+}
+// How many runs wait for run.lock on the remote. lsof doesn't list a lockf that waits.
+const queued = (mac) => spawnSync("ps", ["-axww", "-o", "args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).stdout.split("\n")
+  .filter((args) => args.startsWith("lockf -k -s run.lock ") && args.includes(path.basename(mac.at()))).length;
+
+test("remote.sh --wait with the remote free runs at once and says nothing of a wait", (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const ran = run(mac, "--wait", "project", "sh", "-c", "exit 7");
+  assert.equal(ran.status, 7, ran.stderr);
+  assert.doesNotMatch(ran.stderr, /waiting/);
+});
+
+test("remote.sh --wait names the run in its way, waits for it, and runs in the order asked, copying when its turn comes", async (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const file = ["dev", "project", "file.txt"];
+  mac.write(mac.at("here", ...file), "first");
+  const check = await runningCheck(t, mac, "project");
+  const runs = [];
+  for (const name of ["one", "two", "three"]) {
+    runs.push(await waiting(mac, name));
+    await until(`${name} is in the queue`, () => queued(mac) === runs.length);
+  }
+  assert.match(runs[0].said(), new RegExp(`^remote\\.sh: \\d{4}-.* waiting for another run on stand-in to end: project: sh -c .*\\(process ${check.child.pid} on `));
+  mac.write(mac.at("here", ...file), "second");
+  assert.equal(run(mac, "project", "true").status, 75, "without --wait it is still refused");
+  assert.equal(read(mac.at("there", ...file)), "first");
+  check.finish();
+  for (const { ended } of runs) {
+    const { status, stderr } = await ended;
+    assert.equal(status, 0, stderr);
+    assert.match(stderr, /it has ended; copying and running now/);
+  }
+  assert.equal(read(mac.at("there", "order")), "one\ntwo\nthree\n");
+  assert.equal(read(mac.at("there", ...file)), "second");
+});
+
+test("remote.sh --wait says again what it waits for, naming the run that has the remote by then", async (t) => {
+  const mac = macs(t);
+  mac.set("note_every", 1);
+  mac.repo("project");
+  const check = await runningCheck(t, mac, "project");
+  const next = await waiting(mac, "next");
+  await until("it says so again", () => /still waiting after 0 min for stand-in: project: sh -c .*finish/.test(next.said()));
+  check.finish();
+  assert.equal((await next.ended).status, 0);
+});
+
+test("remote.sh --wait killed while it waits runs nothing and keeps no other run out", async (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const check = await runningCheck(t, mac, "project");
+  const gone = await waiting(mac, "gone");
+  const stays = await waiting(mac, "stays");
+  gone.child.kill("SIGKILL");
+  await gone.ended;
+  check.finish();
+  assert.equal((await stays.ended).status, 0, stays.said());
+  assert.equal(read(mac.at("there", "order")), "stays\n");
+  assert.ok(mac.free("run.lock"));
+});
+
+test("remote.sh --wait that doesn't answer when its turn comes loses it to the next run, and copies and runs nothing once it goes on", async (t) => {
+  const mac = macs(t);
+  mac.set("answer_within", 1);
+  mac.repo("project");
+  const check = await runningCheck(t, mac, "project");
+  const asleep = await waiting(mac, "asleep");
+  await until("it is in the queue", () => queued(mac) === 1);
+  const stays = await waiting(mac, "stays");
+  asleep.child.kill("SIGSTOP");
+  t.after(() => asleep.child.kill("SIGKILL"));
+  check.finish();
+  assert.equal((await stays.ended).status, 0, stays.said());
+  asleep.child.kill("SIGCONT");
+  const { status, stderr } = await asleep.ended;
+  assert.equal(status, 75, stderr);
+  assert.match(stderr, /didn't take its turn on stand-in within 1 s, and lost it; nothing was copied or run/);
+  assert.equal(read(mac.at("there", "order")), "stays\n");
+});
+
+test("remote.sh --wait waits for a stopped run's command too, says how to end it, and runs once it has ended", async (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const check = await runningCheck(t, mac, "project");
+  check.child.kill("SIGKILL");
+  await check.ended;
+  await until("the killed run's own lock is free", () => mac.free("run.lock"));
+  const next = await waiting(mac, "next");
+  await until("it says how to end it", () => /end it with: ssh stand-in kill -TERM -- -\d+\n/.test(next.said()));
+  assert.ok(!fs.existsSync(mac.at("there", "order")));
+  // One behind it waits for the one that waits.
+  const last = await waiting(mac, "last");
+  check.finish();
+  for (const { ended } of [next, last]) assert.equal((await ended).status, 0);
+  assert.equal(read(mac.at("there", "order")), "next\nlast\n");
+});
+
+test("remote.sh --wait whose connection fails exits with ssh's status, and runs nothing", (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const ran = mac.runWith({ SSH_FAILS: "run.lock" }, "--wait", "project", "true");
+  assert.equal(ran.status, 255, ran.stderr);
   assert.deepEqual(fs.readdirSync(mac.at("there")), []);
 });
