@@ -788,7 +788,7 @@ JUCE says the mouse was dragged (ADR-0025).
   main window too, so `video.js` tells that by its size (Live 13.0b32, macOS 26).
 - `AVAssetWriter` finishes a fragment only as pictures come. A recorder killed 4 s after the last
   picture left a video of 0.5 s. So `video.swift` writes the last picture again each 0.5 s, and
-  one killed after 4 s left 2.6 to 3.5 s. Written each 0.1 s it left 3.6 to 3.7 s, but the encoder
+  one killed after 4 s left 2.5 to 3.5 s. Written each 0.1 s it left 3.6 to 3.7 s, but the encoder
   refined the picture each time, and the frames of a video that stood still all differed (macOS 26,
   Intel Mac).
 - macOS is told that a killed recorder's capture has stopped a few seconds after the kill, not at

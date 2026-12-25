@@ -343,7 +343,7 @@ projects whose checks it runs beside it.
   It records H.264 at up to 30 frames a second, at 1 Mbit a second on average, or 0.12 bits a
   second for each pixel if that is more. Measured with Live playing on a 2x display on an Intel
   Mac, that is about 0.1 MB a second for Live's window, a plug-in's, and the display alike. So a
-  recording of the default 10 minutes is about 60 MB. One that hardly changes is smaller.
+  recording of the default 10 minutes is about 60 MB, also with Live idle.
   Several recordings can run at once, 21 at most. Each after the first runs from a copy of the
   helper, deleted as it ends.
   It builds the helper first, then wakes the display, and keeps it on while it records. A
