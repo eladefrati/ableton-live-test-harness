@@ -119,8 +119,8 @@ test("keepDisplayOn lets go of the display when waking it fails", async () => {
 
 // macos.js as it loads over a stand-in for osascript: `answer` is given every AppleScript it
 // would run and returns what the script prints, and `jxa` the arguments after every
-// JavaScript, returning what it prints, "" by default, or undefined for one that never
-// answers.
+// JavaScript and the script, returning what it prints, "" by default, or undefined for one
+// that never answers.
 function macOver(answer, jxa = () => "") {
   const childProcess = require("node:child_process");
   const file = require.resolve("../macos.js");
@@ -128,7 +128,7 @@ function macOver(answer, jxa = () => "") {
   childProcess.execFile = (command, args, done) => {
     assert.equal(command, "osascript");
     // A script `jxa` gives no answer for never answers.
-    const said = args[0] === "-l" ? jxa(args.slice(4)) : answer(args.at(-1));
+    const said = args[0] === "-l" ? jxa(args.slice(4), args[3]) : answer(args.at(-1));
     if (said !== undefined) setImmediate(() => done(null, `${said}\n`, ""));
     return { kill: () => {} };
   };
@@ -144,13 +144,11 @@ function macOver(answer, jxa = () => "") {
 // System Events as the scripts of macos.js find it, with Live in front or behind another app.
 // `did` lists the scripts that act, in order: every one but those that only look. The first
 // `lostFront` scripts that look for Live in front and type find another app there, as when
-// the user clicks away after Live has come forward.
-function fakeSystemEvents({ front = false, lostFront = 0 } = {}) {
+// the user clicks away after Live has come forward. `looks` counts the scripts that wake the
+// display and look, and `after` is what the script that activates Live says.
+function fakeSystemEvents({ front = false, lostFront = 0, running = true, after = "true" } = {}) {
   const did = [];
   const answer = (script) => {
-    if (/ get frontmost of process "Live"$/.test(script)) return String(front);
-    if (/ get bundle identifier of process "Live"$/.test(script)) return "com.example.live";
-    if (/ get bundle identifier of first process whose frontmost is true$/.test(script)) return front ? "com.example.live" : "com.example.terminal";
     if (/^tell application "System Events"\nif frontmost of process "Live" then\n/.test(script)) {
       if (lostFront > 0) {
         lostFront--;
@@ -161,32 +159,60 @@ function fakeSystemEvents({ front = false, lostFront = 0 } = {}) {
       return front ? "typed" : "";
     }
     did.push(script);
-    if (script === 'tell application id "com.example.live" to activate') front = true;
     return "";
   };
-  return { did, answer };
+  const events = { did, looks: 0 };
+  const jxa = (args, script) => {
+    if (/IOPMAssertionDeclareUserActivity/.test(script)) {
+      events.looks++;
+      return JSON.stringify({ app: true, live: running ? { id: "com.example.live", front } : null });
+    }
+    assert.match(script, /\.activate\(\)/);
+    did.push(`activate ${args[0]}`);
+    front = after === "true";
+    return after;
+  };
+  return Object.assign(events, { mac: () => macOver(answer, jxa) });
 }
 
-const ACTIVATE = 'tell application id "com.example.live" to activate';
+const ACTIVATE = "activate com.example.live";
 
 test("wakeDisplay with no app frontmost says that, and nothing of Live, which a caller may not be bringing to the front", async () => {
-  await assert.rejects(macOver(() => "").wakeDisplay({ timeoutMs: 100 }),
+  await assert.rejects(macOver(() => "", () => '{"app":false,"live":null}').wakeDisplay({ timeoutMs: 100 }),
     (error) => error.message === "No app is frontmost 100 ms after declaring user activity");
 });
 
 test("activate calls the function it is given just before it tells Live to activate, and tells Live nothing if the function throws", async () => {
   const events = fakeSystemEvents();
-  await macOver(events.answer).activate({ refuse: () => events.did.push("asked") });
+  await events.mac().activate({ refuse: () => events.did.push("asked") });
   assert.deepEqual(events.did, ["asked", ACTIVATE]);
 
   const refused = fakeSystemEvents();
-  await assert.rejects(macOver(refused.answer).activate({ refuse: () => { throw new Error("stopped"); } }), /^Error: stopped$/);
+  await assert.rejects(refused.mac().activate({ refuse: () => { throw new Error("stopped"); } }), /^Error: stopped$/);
   assert.deepEqual(refused.did, []);
+});
+
+test("activate wakes the display and looks once, activates nothing with Live in front, and says whether Live stayed there", async () => {
+  const inFront = fakeSystemEvents({ front: true });
+  assert.equal(await inFront.mac().activate(), true);
+  assert.deepEqual([inFront.looks, inFront.did], [1, []]);
+
+  const behind = fakeSystemEvents();
+  assert.equal(await behind.mac().activate(), true);
+  assert.deepEqual([behind.looks, behind.did], [1, [ACTIVATE]]);
+
+  assert.equal(await fakeSystemEvents({ after: "false" }).mac().activate(), false);
+  await assert.rejects(fakeSystemEvents({ after: "late" }).mac().activate({ timeoutMs: 100 }), /^Error: Timed out after 100 ms waiting for Live to come to the front$/);
+  await assert.rejects(fakeSystemEvents({ running: false }).mac().activate(), /^Error: Live isn't running$/);
+});
+
+test("wakeDisplay resolves with no Live running, as before Live is started", async () => {
+  assert.equal(await fakeSystemEvents({ running: false }).mac().wakeDisplay(), null);
 });
 
 test("typeInLive calls the function it is given before Live is activated and again just before the keys, and types nothing if it throws then", async () => {
   const events = fakeSystemEvents();
-  await macOver(events.answer).typeInLive("key code 53", { refuse: () => events.did.push("asked") });
+  await events.mac().typeInLive("key code 53", { refuse: () => events.did.push("asked") });
   assert.equal(events.did.length, 4);
   assert.deepEqual(events.did.slice(0, 3), ["asked", ACTIVATE, "asked"]);
   assert.match(events.did[3], /key code 53/);
@@ -195,31 +221,31 @@ test("typeInLive calls the function it is given before Live is activated and aga
   const refused = fakeSystemEvents();
   let asked = 0;
   const refuse = () => { if (++asked === 2) throw new Error("stopped"); };
-  await assert.rejects(macOver(refused.answer).typeInLive("key code 53", { refuse }), /^Error: stopped$/);
+  await assert.rejects(refused.mac().typeInLive("key code 53", { refuse }), /^Error: stopped$/);
   assert.deepEqual(refused.did, [ACTIVATE]);
 
   // And with Live in front already, where nothing is activated.
   const inFront = fakeSystemEvents({ front: true });
-  await assert.rejects(macOver(inFront.answer).typeInLive("key code 53", { refuse: () => { throw new Error("stopped"); } }), /^Error: stopped$/);
+  await assert.rejects(inFront.mac().typeInLive("key code 53", { refuse: () => { throw new Error("stopped"); } }), /^Error: stopped$/);
   assert.deepEqual(inFront.did, []);
 });
 
 test("typeInLive types only in the script that finds Live in front, activating it again if another app came forward", async () => {
   const events = fakeSystemEvents({ lostFront: 1 });
-  await macOver(events.answer).typeInLive("key code 53");
+  await events.mac().typeInLive("key code 53");
   assert.equal(events.did.length, 3);
   assert.deepEqual(events.did.slice(0, 2), [ACTIVATE, ACTIVATE]);
   assert.match(events.did[2], /key code 53/);
 
   const lost = fakeSystemEvents({ lostFront: 3 });
-  await assert.rejects(macOver(lost.answer).typeInLive("key code 53"), /Live didn't stay in front after 3 tries, so nothing was typed/);
+  await assert.rejects(lost.mac().typeInLive("key code 53"), /Live didn't stay in front after 3 tries, so nothing was typed/);
   assert.deepEqual(lost.did, [ACTIVATE, ACTIVATE, ACTIVATE]);
 });
 
 test("typeIfLiveInFront looks for Live in front and types in one script, and activates nothing", async () => {
   for (const front of [true, false]) {
     const events = fakeSystemEvents({ front });
-    await macOver(events.answer).typeIfLiveInFront("key code 53");
+    await events.mac().typeIfLiveInFront("key code 53");
     assert.deepEqual(events.did, ['tell application "System Events" to if frontmost of process "Live" then key code 53']);
   }
 });

@@ -510,12 +510,10 @@ const machine = {
   stopped,
   // A slept display has no windows to capture.
   wake: () => mac.wakeDisplay(),
-  // The display first, since activate() returns at once if Live is already in front, even asleep.
-  // `refuse` is called just before Live is told to activate, and throws if it must not be.
+  // Wakes the display too, also with Live already in front. `refuse` is called just before Live
+  // is told to activate, and throws if it must not be.
   async focus(refuse) {
-    await mac.wakeDisplay();
-    await mac.activate({ refuse });
-    if (!(await mac.isFrontmost())) throw new DeviceUiError("Live isn't frontmost. Not clicked");
+    if (!(await mac.activate({ refuse }))) throw new DeviceUiError("Live isn't frontmost. Not clicked");
   },
   window: async () => JSON.parse(await helper("window")),
   // The device of that title in Device Detail: its frame in points (ADR-0020).

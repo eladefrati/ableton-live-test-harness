@@ -32,29 +32,55 @@ const isFrontmost = async () =>
 
 const frontmostApp = () => osascript(`tell application "System Events" to get bundle identifier of first process whose frontmost is true`);
 
-// Declares user activity once, which turns a slept display on, as a keypress would. The
-// assertion goes with the osascript process, so nothing holds the display on afterwards.
-const WAKE_DISPLAY = `ObjC.import("IOKit");
-function run() {
+// Runs a JavaScript for Automation script with `args`, and resolves with what it returns.
+function jxa(script, ...args) {
+  return new Promise((resolve, reject) => {
+    execFile("osascript", ["-l", "JavaScript", "-e", script, ...args.map(String)], (error, stdout, stderr) => {
+      if (error) reject(new MacError((stderr || error.message).trim()));
+      else resolve(stdout.trim());
+    });
+  });
+}
+
+// Declares user activity once, which turns a slept display on, as a keypress would, then waits
+// up to `argv[0]` ms until some app is frontmost. The assertion goes with the osascript process,
+// so nothing holds the display on afterwards. Returns { app, live }: whether an app is
+// frontmost, and Live's { id, front }, its bundle id and whether it is the frontmost one, read
+// last, or null with no Live running. One script, as each osascript takes 0.1 to 0.3 s to run
+// (live-notes.md). System Events is asked, not NSWorkspace, which over ssh named loginwindow
+// as frontmost while System Events named the app that was.
+const WAKE_AND_LOOK = `ObjC.import("IOKit");
+function run(argv) {
   const status = $.IOPMAssertionDeclareUserActivity($("ableton-live-test-harness"), 0, Ref());
   if (status !== 0) throw new Error("IOPMAssertionDeclareUserActivity returned " + status);
+  const events = Application("System Events");
+  const app = () => { try { return Boolean(events.processes.whose({ frontmost: true })[0].name()); } catch (error) { return false; } };
+  const end = Date.now() + Number(argv[0]);
+  while (!app()) {
+    if (Date.now() >= end) return JSON.stringify({ app: false, live: null });
+    delay(0.05);
+  }
+  const live = events.processes.byName("Live");
+  // Live may quit between the look for it and its answers.
+  try {
+    return JSON.stringify({ app: true, live: live.exists() ? { id: live.bundleIdentifier(), front: live.frontmost() } : null });
+  } catch (error) {
+    if (live.exists()) throw error;
+    return JSON.stringify({ app: true, live: null });
+  }
 }`;
 
-// Wakes the display and waits until some app is frontmost. With the display asleep,
+// Wakes the display and waits until some app is frontmost, then resolves with Live's
+// { id, front } (WAKE_AND_LOOK), or null with no Live running. With the display asleep,
 // System Events reported no frontmost process and Live couldn't be brought to the front,
 // so menu clicks and Save As timed out; declaring user activity brought both back.
 async function wakeDisplay({ timeoutMs = 3000 } = {}) {
-  await new Promise((resolve, reject) => {
-    execFile("osascript", ["-l", "JavaScript", "-e", WAKE_DISPLAY], (error, stdout, stderr) => {
-      if (error) reject(new MacError(`Waking the display failed: ${(stderr || error.message).trim()}`));
-      else resolve();
-    });
+  const said = await jxa(WAKE_AND_LOOK, timeoutMs).catch((error) => {
+    throw new MacError(`Waking the display failed: ${error.message}`);
   });
-  try {
-    await waitFor(async () => Boolean(await frontmostApp().catch(() => "")), "an app to be frontmost", timeoutMs);
-  } catch {
-    throw new MacError(`No app is frontmost ${timeoutMs} ms after declaring user activity`);
-  }
+  const { app, live } = JSON.parse(said);
+  if (!app) throw new MacError(`No app is frontmost ${timeoutMs} ms after declaring user activity`);
+  return live;
 }
 
 // Wakes the display and keeps it on until stop() is called, or until this process exits. A
@@ -77,19 +103,38 @@ async function keepDisplayOn({ wake = wakeDisplay, hold: start = holdDisplay } =
   return { stop, pid: hold.pid };
 }
 
-// Brings Live to the front and waits until it is there; throws if it doesn't come. System
+// Tells the app with bundle id `argv[0]` to activate, and waits up to `argv[1]` ms until Live
+// is frontmost. Returns "late" if it doesn't come, and else whether it still is 0.25 s later,
+// "true" or "false", since an app clicked meanwhile can come forward just after Live has
+// (typeInLive).
+const ACTIVATE_AND_LOOK = `function run(argv) {
+  Application(argv[0]).activate();
+  const live = Application("System Events").processes.byName("Live");
+  const end = Date.now() + Number(argv[1]);
+  while (!live.frontmost()) {
+    if (Date.now() >= end) return "late";
+    delay(0.05);
+  }
+  delay(0.25);
+  return String(live.frontmost());
+}`;
+
+// Wakes the display, brings Live to the front if it isn't there, and waits until it is; throws
+// if it doesn't come. Resolves with whether Live was still in front at the last look. System
 // Events' "set frontmost of process", sent once and not checked, wasn't enough. Started
 // with another app in front, save-reopen.js failed in 1 of 2 runs, and 0 of 6 with this.
 // Live is addressed by its bundle id, which Suite and Beta don't share.
 // `refuse`, if given, is called just before Live is told to activate, and throws if Live
 // must no longer be, since what its caller looked at may have changed while the display woke.
+// So the look and the activation are two scripts.
 async function activate({ timeoutMs = 3000, refuse } = {}) {
-  if (await isFrontmost()) return;
-  await wakeDisplay();
-  const id = await osascript(`tell application "System Events" to get bundle identifier of process "Live"`);
+  const live = await wakeDisplay();
+  if (!live) throw new MacError("Live isn't running");
+  if (live.front) return true;
   if (refuse) refuse();
-  await osascript(`tell application id ${quote(id)} to activate`);
-  await waitFor(isFrontmost, "Live to come to the front", timeoutMs);
+  const said = await jxa(ACTIVATE_AND_LOOK, live.id, timeoutMs);
+  if (said === "late") throw new MacError(`Timed out after ${timeoutMs} ms waiting for Live to come to the front`);
+  return said === "true";
 }
 
 // Sends keystrokes (System Events `keystroke` and `key code` lines) to Live. They go to the

@@ -296,16 +296,19 @@ text.
   toggle without their labels. So Accessibility can't confirm the control under the pointer
   as the Info View does in the device view (ADR-0008). A plug-in's own components name
   themselves only if the plug-in gives them names (not tried).
-- A drag on a plug-in's editor through the harness takes about 2 s, and no single step takes
-  most of it. The median of 10 drags on a stock Audio Unit effect, with Live in front, was
-  1.90 s (1.86 to 1.95):
-
-  - 1.01 s in four `osascript` runs before any helper: waking the display (0.11 s), reading
-    the frontmost app (0.33 s), and twice whether Live is in front (0.27 and 0.29 s)
-  - 0.20 s in the helper's `plugin-editor`, which finds the editor
-  - 0.70 s in the helper's `drag-editor`: 0.24 s to start, read the editor again, and check
-    the window, 0.24 s for the hover and its two moves, 0.07 s from the press to the drag
-    event, 0.05 s from there to the release, and 0.10 s after the release
+- A drag on a plug-in's editor through the harness takes 1.20 s with Live in front (the median
+  of 10 on a stock Audio Unit effect, in each of two rounds) and 1.82 and 1.84 s with another app
+  in front. One `osascript` run takes 0.35 s of the first: it wakes the display and reads
+  through System Events which app is in front. Two take 0.97 s of the second: that one, and one
+  that activates Live, waits until it is in front, and looks again 0.25 s later. The Stop check
+  comes between the two. With each of those steps in an `osascript` of its own, four runs in
+  front and nine behind, the same drags, in rounds between those, took 1.82 and 2.10 s, and
+  3.15 and 3.76 s. The rest is the helper: about 0.2 s in `plugin-editor`, which finds
+  the editor, and 0.7 s in `drag-editor`: 0.24 s to start, read the editor again, and check the
+  window, 0.24 s for the hover and its two moves, 0.07 s from the press to the drag event, 0.05 s
+  from there to the release, and 0.10 s after the release. Leaving out the first read of the
+  editor, which `drag-editor` repeats, would shorten a drag further (Live 13.0b32, macOS 26.7.3,
+  an Intel Mac with 12 logical cores, load average 4 to 6).
 
   The parameter's new value read back over OSC 22 to 81 ms after the call returned. On the
   same Mac it read back 459 to 1031 ms after the helper had ended, in 8 drags, while the
@@ -313,12 +316,10 @@ text.
   encoder ran at a third to a half of a core, and OSC round trips took 130 to 265 ms (load
   average 24 to 45; macOS 26.7.3). A value read 300 ms after the helper was then the old
   one, and came after the next thing had set the slider back. `checks/editor-guards.js`
-  waits up to 2 s for a drag's value. With Live
-  not in front, a drag took 3.43 s, 2.55 s of it in nine `osascript` runs. With 24 busy loops
-  running, the median of 5 drags was 2.96 s (2.82 to 4.90). One script, or the helper, for the
-  wake and the front checks would shorten a drag, and so would leaving out the first read of
-  the editor, which `drag-editor` repeats (Live 13.0b32, macOS 26, an Intel Mac with 12
-  logical cores, load average 6 to 8 without the loops).
+  waits up to 2 s for a drag's value.
+- `NSWorkspace.frontmostApplication`, read over ssh, named `loginwindow` while System Events named
+  the app that was in front (macOS 26.7.3, Intel). So the front checks in `macos.js` ask System
+  Events.
 - Because a plug-in's window floats at layer 3, a check of the normal (layer 0) windows
   doesn't see it, and a click aimed at the device view under it would go to the plug-in.
   `device-ui.swift` refuses a click unless the window aimed at is topmost among the windows

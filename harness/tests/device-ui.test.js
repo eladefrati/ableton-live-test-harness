@@ -1923,6 +1923,20 @@ async function withHelper(lines, body) {
   }
 }
 
+test("a run whose Live lost the front again just after it was activated clicks nothing and says Live isn't frontmost", async () => {
+  const activate = mac.activate;
+  try {
+    for (const [inFront, refusal] of [[false, /^Live isn't frontmost\. Not clicked$/], [true, null]]) {
+      mac.activate = async () => inFront;
+      const located = withHelper([`printf '{"open":true,"id":7}'`], async () => (await openPluginWindow(pluginLive(), PLUGIN)).locate());
+      if (refusal) await assert.rejects(located, (error) => error instanceof DeviceUiError && refusal.test(error.message));
+      else assert.equal((await located).id, 7);
+    }
+  } finally {
+    mac.activate = activate;
+  }
+});
+
 // The error a call of the machine rejects with when its helper is a stand-in of `lines`.
 const helperFailing = (...lines) => withHelper(lines, () => liveWindows().then(() => assert.fail("the helper's failure didn't reject"), (error) => error));
 
