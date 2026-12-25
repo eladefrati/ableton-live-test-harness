@@ -59,8 +59,8 @@ and it marks every run log as made with uncommitted changes.
    - A window that is hidden or minimised is brought back, which can bring Live to the front, at
      most 3 times in a recording, since a person or a check may want another app there.
    - A picture taken while the window is hidden, or not where the recorder has it, is left out,
-     and the video stays on the last good one, written again twice a second. A fragment is
-     finished only as pictures come, and a killed recorder would lose the time since.
+     and the video stays on the last good one, written again each 0.5 s. A fragment is finished
+     only as pictures come, and a killed recorder would lose the time since.
 3. **The display is woken before a recording, after the helper is built, and kept on during
    it.** A recording made while it sleeps holds its last picture.
 4. **macOS 15 or later,** the oldest the helper was written for. An older Mac is refused with
@@ -121,7 +121,7 @@ and it marks every run log as made with uncommitted changes.
 - With another app's window in full screen, in a Space of its own, Live's window was brought back
   within 1.3 s. A window across two displays is untried: the Mac had one.
 - A recorder that is killed itself loses what came after its last fragment. With one each 0.5 s,
-  it lost up to 0.4 s. `SCRecordingOutput` lost none. A run that is killed loses nothing, since
+  it lost up to 0.4 s while the picture changed, and up to 1.4 s while it stood still. `SCRecordingOutput` lost none. A run that is killed loses nothing, since
   its recorder finishes the file.
 - The bit rate is the harness's choice: 0.12 bits a second for each pixel, and 1 Mbit a second at
   the least. With Live playing, its window took 0.10 MB a second, where `SCRecordingOutput` took

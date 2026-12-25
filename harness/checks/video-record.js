@@ -929,7 +929,8 @@ const CASES = [
       child.kill("SIGKILL");
       await new Promise((resolve) => child.on("exit", resolve));
       const { seconds } = await videoFrame(file, 1, path.join(folder, "killed-recorder-1s.png"));
-      if (!(seconds > 3)) throw new Error(`The video is ${seconds} s long`);
+      // It can lose three times 0.5 s (FRAGMENT_SECONDS in video.swift), and some.
+      if (!(seconds > 2.2)) throw new Error(`The video is ${seconds} s long`);
       return `${seconds.toFixed(2)} s`;
     })),
   },

@@ -361,7 +361,7 @@ projects whose checks it runs beside it.
   A run whose stderr goes to a process still reading it, such as a check that started the
   run, records on. The file is whole each time. A run that fails or is killed still leaves
   the video up to then, and need not wait for it. A helper killed itself leaves a file that can
-  be read, without about its last half second. One it was writing in the captures folder stays there under its hidden name, in
+  be read, without about its last half second, or up to 1.5 s of a picture that stands still. One it was writing in the captures folder stays there under its hidden name, in
   `.unfinished`, until the folder's prune deletes it (`captures.js`). The helper runs in a
   session of its own, a process group with no terminal, so Ctrl-C on the run doesn't reach
   it. The run stops it. A plug-in's own window shows only while Live is in front (ADR-0008),
@@ -685,7 +685,7 @@ projects whose checks it runs beside it.
   - The green window half off its display, in a recording stopped as it is moved, and in two
     recordings at once. It must be back where it was.
   - A video whose recorder is killed after 4 s, with the window standing still. It must be read, and
-    be more than 3 s long.
+    be more than 2.2 s long.
   - A video whose run is killed after 3 s. Its helper must end within 15 s, with the file
     whole and 3 s long.
 

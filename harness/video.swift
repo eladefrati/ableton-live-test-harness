@@ -44,7 +44,10 @@ import ScreenCaptureKit
 // How long a stopped recording may take to finish its file.
 let FINISH_SECONDS = 10.0
 let FRAME_RATE = 30
-// What a killed recorder can lose of the end of its video.
+// How long a fragment of the file is, and how long the picture stands still before it is written
+// again. A fragment is finished only by a picture that comes after it, so a killed recorder can lose
+// about 3 times this of a picture that stands still. Written much more often, such a picture changes
+// a little each time as the encoder refines it, and a video that froze no longer shows it.
 let FRAGMENT_SECONDS = 0.5
 // The encoder's bits per second for each pixel, and the fewest whatever the size, below which the
 // picture of a small window is blurred. And the time between its whole pictures.
