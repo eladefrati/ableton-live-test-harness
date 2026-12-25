@@ -50,7 +50,7 @@ and it marks every run log as made with uncommitted changes.
    is refused, and nothing but the window's closing ends it early:
    - A window partly off its display is moved fully onto it before the recording starts, and one
      too big for it is made to fit. It is put back where it was afterwards, if it is still where
-     the recorder put it. One that can't be made smaller is recorded as far as the display
+     the recorder put it, by the last of its recordings to end. One that can't be made smaller is recorded as far as the display
      shows it.
    - A window that moves is followed, by changing the part of the display that is recorded, and
      brought back onto the display if it leaves it. One that changes size is scaled whole into
@@ -58,7 +58,8 @@ and it marks every run log as made with uncommitted changes.
    - A window that is hidden or minimised is brought back, which can bring Live to the front, at
      most 3 times in a recording, since a person or a check may want another app there.
    - A picture taken while the window is hidden, or not where the recorder has it, is left out,
-     and the video stays on the last good one.
+     and the video stays on the last good one, written again twice a second. A fragment is
+     finished only as pictures come, and a killed recorder would lose the time since.
 3. **The display is woken before a recording, after the helper is built, and kept on during
    it.** A recording made while it sleeps holds its last picture.
 4. **macOS 15 or later,** the oldest the helper was written for. An older Mac is refused with
