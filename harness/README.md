@@ -823,6 +823,8 @@ its sources by time. `copied-times.js` makes each of its files newer than the so
 newer than here, and older than a source changed since. They can be microseconds apart, so
 compare them more finely than by the second, as `-nt` in macOS's `sh` does. The time of a
 copied program on the remote is not when it was built.
+Xcode's intermediate files (`<target>.build` and `XCBuildData` in the `build` folder of a
+`build*` folder) are not copied, and are deleted on the remote. Finished programs are copied.
 A check's logs (`tests/live/logs/`, at any depth, so a worktree's inside a repo too) are not
 copied or deleted either. `remote.sh` moves those of `<repo>` to this Mac after the command,
 after a failure too. Logs it can't move come back after the next run. A worktree's logs come

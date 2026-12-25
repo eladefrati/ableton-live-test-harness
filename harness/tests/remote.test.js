@@ -146,6 +146,19 @@ test("remote.sh gives a file whose content changed the time it was copied, and l
   assert.deepEqual({ touched: mtime(there("touched.c")), same: mtime(there("same.c")) }, before);
 });
 
+test("remote.sh leaves Xcode's intermediate files out and deletes them on the remote, and copies finished programs", (t) => {
+  const mac = macs(t);
+  mac.repo("project");
+  const copied = ["build/Release/program", "build-tests/program", "build-tests/build/program", "build/build/Release/program", "src/x.build/file"];
+  const left = ["build/build/Device.build/Release/file.o", "build/build/XCBuildData/data", "spike/build-x/build/Device.build/file.o"];
+  for (const name of [...copied, ...left]) mac.write(mac.at("here", "dev", "project", name), "here");
+  mac.write(mac.at("there", "dev", "project", "build/build/Old.build/file.o"), "there");
+  const ran = run(mac, "project", "true");
+  assert.equal(ran.status, 0, ran.stderr);
+  for (const name of copied) assert.ok(fs.existsSync(mac.at("there", "dev", "project", name)), name);
+  for (const name of [...left, "build/build/Old.build"]) assert.ok(!fs.existsSync(mac.at("there", "dev", "project", name)), name);
+});
+
 test("remote.sh keeps a copied program newer than the sources it was built from, and older than one changed since", (t) => {
   const mac = macs(t);
   mac.repo("project");

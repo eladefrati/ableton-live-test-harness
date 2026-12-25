@@ -20,7 +20,7 @@
 # them installs them on the remote by hand. A file whose content changed gets the time it was
 # copied, and any other keeps its time there, so that a build folder kept on the remote, outside
 # <repo>, compiles what changed. The times of a copied build are then put in order with its
-# sources' (copied-times.js).
+# sources' (copied-times.js). Xcode's intermediate files are not copied, and are deleted there.
 # A check's logs (tests/live/logs/ at any depth, see run-log.js) are excluded too, and those of
 # <repo> moved back to this Mac after the command, and so are the stills and
 # videos taken there without a path (harness/captures.js), from the remote's captures folder
@@ -157,9 +157,13 @@ if [[ -n $problem ]]; then
 fi
 
 # A check's logs at any depth, so that a sync of a repo leaves those of a worktree inside it.
-# Without times to go by, rsync compares contents.
+# Without times to go by, rsync compares contents. What Xcode makes on the way to a program is in
+# <target>.build and XCBuildData of the build folder's own build folder. "H" hides these from the
+# copy but, unlike an exclude, lets --delete take them on the remote. Only these names, as a
+# folder build/build of another tool can hold a finished program.
 sync() {
   rsync -a --no-times --checksum --delete \
+    --filter 'H build*/build/*.build/' --filter 'H build*/build/XCBuildData/' \
     --exclude .venv --exclude node_modules --exclude __pycache__ --exclude /logs/ \
     --exclude tests/live/logs/ \
     "$root/$1/" "$host:$remote_root/$1/"

@@ -921,6 +921,10 @@ JUCE says the mouse was dragged (ADR-0025).
 - `openrsync` with `--remove-source-files`, failing on one listed file it couldn't read,
   copied the other file it was given but didn't delete its source, and exited non-zero.
   `remote.sh` names what it copied, and a later run finds that name already on this Mac.
+- `openrsync` (macOS 26) keeps a folder on the receiving side that holds an excluded file, with
+  a warning, when `--delete` should take the folder. With the filter `H` in place of the
+  exclude, the file isn't sent and `--delete` takes it. `remote.sh` hides Xcode's intermediate
+  files that way.
 - macOS checks a new program the first time it runs. A new shell script took 0.60 to 0.67 s
   from its start to its first line, and a link to one that had already run took 0.01 to
   0.02 s. On another Mac (Apple silicon, macOS 26.7.2, a load average of 12) it took 0.13 to
