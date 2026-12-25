@@ -138,6 +138,8 @@ async function allStopped(fn) {
 async function recordClosingWindow(folder, name, { stopped = false } = {}) {
   // A window of the check's own, which it can close. The helper records any window by id.
   const helper = await tools.helperBinary(HELPER);
+  // As video.js does before it starts the helper. macOS lists no display while it sleeps.
+  await mac.wakeDisplay();
   const file = path.join(folder, name);
   fs.rmSync(file, { force: true });
   const target = spawn(await tools.helperBinary(TARGET), ["200", "200", "300", "200"], { stdio: ["ignore", "pipe", "pipe"] });
@@ -170,16 +172,18 @@ async function recordClosingWindow(folder, name, { stopped = false } = {}) {
   }
 }
 
-// Shows recorded-window.swift's green window, 400 x 300 points, with `flags`, and runs `fn` with its
-// id and a call that tells it one of its commands and resolves once it has done it.
-async function withGreenWindow(flags, fn) {
-  const target = spawn(await tools.helperBinary(WINDOW), ["200", "200", "400", "300", ...flags], { stdio: ["pipe", "pipe", "pipe"] });
+// Shows recorded-window.swift's green window at `place` with `flags`, and runs `fn` with its id
+// and a call that tells it one of its commands, and resolves once it has done it with what it
+// said of it.
+async function withGreenWindow({ place = [200, 200, 400, 300], flags = [] }, fn) {
+  const target = spawn(await tools.helperBinary(WINDOW), [...place.map(String), ...flags], { stdio: ["pipe", "pipe", "pipe"] });
   try {
     const [line] = await whenSaid(target, /^\{.*\}$/m);
     const tell = async (command) => {
-      const done = whenSaid(target, /^done$/m);
+      const done = whenSaid(target, /^(?:(\{.*\})\n)?done$/m);
       target.stdin.write(`${command}\n`);
-      await done;
+      const [, said] = await done;
+      return said && JSON.parse(said);
     };
     return await fn(JSON.parse(line).window, tell);
   } finally {
@@ -192,6 +196,8 @@ async function withGreenWindow(flags, fn) {
 async function recordWith(helper, folder, name, id, seconds, during = async () => {}) {
   const file = path.join(folder, name);
   fs.rmSync(file, { force: true });
+  // As video.js does before it starts the helper. macOS lists no display while it sleeps.
+  await mac.wakeDisplay();
   const { child, ended } = await node(["-e", `
     const helper = require("node:child_process").spawn(process.argv[1], process.argv.slice(2), { stdio: ["ignore", "inherit", "inherit"] });
     helper.on("close", (code) => { process.exitCode = code; });`, helper, "record", file, "window", String(id), String(seconds)], "recording");
@@ -214,6 +220,39 @@ async function meanColour(file, at) {
   return { frame, colour: [bytes[pixel + 2], bytes[pixel + 1], bytes[pixel]] };
 }
 
+// How much of each frame of a video of the green window, every 0.2 s, is that window, in percent,
+// by the green in its mean colour against `full`, that of the first. The rest is black.
+async function greenShares(result) {
+  const shares = [];
+  let full;
+  for (let at = 0.1; at < result.seconds - 0.05; at += 0.2) {
+    const { colour } = await meanColour(result.file, Number(at.toFixed(2)));
+    full ??= colour[1];
+    shares.push(Math.round((100 * colour[1]) / full));
+  }
+  if (!(full > 200)) throw new Error(`The first frame isn't the green window: its green is ${full}`);
+  return shares;
+}
+
+// Records the green window at `place` for `seconds` as `during` acts on it. Every capture must be
+// told as stopped, the video as long as asked, and its frames the window whole, or `shows`
+// percent of it at the least. `check` then looks at what the result says was done to the window,
+// and where that then is.
+function recordGreen(name, { place, flags, seconds = 4, shows = 97, during, check }) {
+  return (folder) => allStopped(() => withGreenWindow({ place, flags }, async (id, tell) => {
+    const result = await recordWith(await tools.helperBinary(HELPER), folder, `${name}.mov`, id, seconds, () => during?.(tell));
+    if (result.early) throw new Error(`The result says it ended early: ${result.early}`);
+    if (!near(result.seconds, seconds)) throw new Error(`The video is ${result.seconds} s long`);
+    const did = result.window ?? {};
+    const { place: now } = await tell("where");
+    const wrong = check(did, now);
+    if (wrong) throw new Error(`${wrong}: ${JSON.stringify(did)}, at ${now.join(", ")}`);
+    const shares = await greenShares(result);
+    if (shares.some((share) => share < shows)) throw new Error(`Frames, every 0.2 s, show ${shares.join(", ")} % of the window`);
+    return `${result.seconds.toFixed(2)} s; ${JSON.stringify(did)}; frames ${Math.min(...shares)} to ${Math.max(...shares)} % green`;
+  }));
+}
+
 // A copy of the helper, `name`, with `from`, which its source has once, replaced by `to`.
 async function changedHelper(folder, name, from, to) {
   const parts = fs.readFileSync(HELPER, "utf8").split(from);
@@ -227,22 +266,29 @@ async function changedHelper(folder, name, from, to) {
   }
 }
 
-// Records Live's main window for 1 s with a copy of the helper, `name`, that ignores `signal`,
-// one of the two a stop waits for. It must end about 10 s after the stop, saying `reason`. The
-// time counts from when it says it records, since the start before that has no such limit.
+// Records Live's main window with a copy of the helper, `name`, that ignores `signal`, one of the
+// two that a recording needs to begin. It must not say that it records, and told to stop after
+// 5 s, end saying `reason`, with no file.
 async function recordIgnoring(folder, name, signal, reason) {
   const helper = await changedHelper(folder, name, signal, "");
+  // As video.js does before it starts the helper. macOS lists no display while it sleeps.
+  await mac.wakeDisplay();
   const { id } = await liveMainWindow();
-  const launched = Date.now();
-  let recording;
-  const error = await tools.run(helper, ["record", path.join(folder, `${name}.mov`), "window", String(id), "1"], {
-    started: (child) => child.stdout.once("data", () => { recording = Date.now(); }),
-  }).then(() => null, (e) => e);
-  const seconds = (Date.now() - recording) / 1000;
-  if (!error) throw new Error("The helper ended with status 0");
-  if (error.cause.code !== 1 || !error.stderr.includes(reason)) throw new Error(`The helper ended with status ${error.cause.code} and said: ${error.stderr.trim()}`);
-  if (!(seconds <= 15)) throw new Error(`The helper took ${seconds.toFixed(1)} s to end once it recorded`);
-  return `recorded ${((recording - launched) / 1000).toFixed(1)} s after its launch, ended ${seconds.toFixed(1)} s later: ${error.stderr.trim()}`;
+  const file = path.join(folder, `${name}.mov`);
+  const child = spawn(helper, ["record", file, "window", String(id), "1"], { stdio: ["ignore", "pipe", "pipe"] });
+  let [out, err] = ["", ""];
+  child.stdout.on("data", (data) => { out += data; });
+  child.stderr.on("data", (data) => { err += data; });
+  const ended = new Promise((resolve) => child.on("close", (code) => resolve(code)));
+  await sleep(5000);
+  child.kill("SIGTERM");
+  const code = await within(ended, 5000, "The helper was still running 5 s after it was told to stop").catch((error) => {
+    child.kill("SIGKILL");
+    throw error;
+  });
+  if (out || code !== 1 || !err.includes(reason)) throw new Error(`The helper ended with status ${code} and said: ${out.trim()} ${err.trim()}`);
+  if (fs.existsSync(file)) throw new Error("It left a file");
+  return err.trim();
 }
 
 // Opens AUDelay's own window on a track of the check's, with Live in front, and runs `fn` with
@@ -262,6 +308,15 @@ async function withPluginWindow(live, fn) {
     await live.deleteTracks([PLUGIN_TRACK], track);
     if (front) await mac.giveBackFront(front).catch(() => {});
   }
+}
+
+// Reads Dry/Wet Mix off the frame at `at` of a video of AUDelay's window, which must show `mix`.
+// Read, since two frames of a picture that stands still can differ in how they were encoded.
+async function readMix(file, at, mix) {
+  const frame = await videoFrame(file, at, file.replace(/\.mov$/, `-${at}s.png`));
+  const shown = JSON.parse(await tools.run(await tools.helperBinary(TEXT_READER), ["text", frame.file])).lines.map((line) => line.text);
+  if (!shown.some((text) => text.startsWith(mix))) throw new Error(`The frame at ${at} s doesn't show Dry/Wet Mix at ${mix}: ${shown.join(" | ")}`);
+  return { frame };
 }
 
 const CASES = [
@@ -332,12 +387,12 @@ const CASES = [
     },
   })),
   {
-    name: "a stop held for a stream that never says it captures",
-    run: (folder) => recordIgnoring(folder, "video-never-captures", "self.capturing = true", "the stream never said that it captures"),
+    name: "a stream that never says it captures",
+    run: (folder) => allStopped(() => recordIgnoring(folder, "video-never-captures", "self.capturing = true", "the stream never said that it captures")),
   },
   {
-    name: "a stop held for a first picture that never comes",
-    run: (folder) => recordIgnoring(folder, "video-no-picture", "self.pictured = true", "no picture came"),
+    name: "a first picture that never comes",
+    run: (folder) => allStopped(() => recordIgnoring(folder, "video-no-picture", "self.pictured = true", "no picture came")),
   },
   {
     name: "Ctrl-C 2 s into a recording around a command that takes 1 s to clean up and exits 5",
@@ -429,13 +484,9 @@ const CASES = [
       const result = await video.done();
       if (result.early) throw new Error(`The result says it ended early: ${result.early}`);
       if (!near(result.seconds, 4)) throw new Error(`The video is ${result.seconds} s long`);
-      // Read, since two frames of a picture that stands still can differ in how they were encoded.
-      const reader = await tools.helperBinary(TEXT_READER);
       const said = [];
       for (const [at, mix] of [[1, "20.0"], [3.5, "80.0"]]) {
-        const frame = await videoFrame(file, at, file.replace(/\.mov$/, `-${at}s.png`));
-        const shown = JSON.parse(await tools.run(reader, ["text", frame.file])).lines.map((line) => line.text);
-        if (!shown.some((text) => text.startsWith(mix))) throw new Error(`The frame at ${at} s doesn't show Dry/Wet Mix at ${mix}: ${shown.join(" | ")}`);
+        const { frame } = await readMix(file, at, mix);
         said.push(`${mix} % at ${at} s in ${path.basename(frame.file)}`);
       }
       return `${result.seconds.toFixed(2)} s; ${said.join(", ")}`;
@@ -454,7 +505,7 @@ const CASES = [
         throw error;
       });
       // Live hides it about 0.5 s after another app is told to come to the front, and the video
-      // is black from then on.
+      // stays on its last picture until the recorder has brought Live back, about 2.5 s later.
       await sleep(2600);
       await tools.run("osascript", ["-e", 'tell application "Finder" to activate']);
       const result = await video.done().finally(() => clearInterval(moving));
@@ -525,44 +576,136 @@ const CASES = [
     },
   },
   {
-    name: "a plug-in's own window that moves 2 s into its recording",
-    run: (folder, live) => allStopped(() => withPluginWindow(live, async (window, plugin) => {
+    name: "a plug-in's own window that moves, and that Live hides, during its recording",
+    run: (folder, live) => allStopped(() => withPluginWindow(live, async (window, plugin, setMix) => {
       const file = path.join(folder, "plugin-moved.mov");
       fs.rmSync(file, { force: true });
-      const video = await recordVideo(file, { window: window.id, seconds: 20 });
-      const recording = Date.now();
-      await sleep(2000);
+      setMix(0.2);
+      await live.sync();
+      const video = await recordVideo(file, { window: window.id, seconds: 12 });
+      const began = Date.now();
       await plugin.moveTo({ x: window.x + 100, y: window.y + 100 });
-      const moved = (Date.now() - recording) / 1000;
-      const result = await within(video.done(), 5000, "The recording went on 5 s after its window moved").catch(async (error) => {
-        await video.stop().catch(() => {});
-        throw error;
-      });
-      if (result.early !== "The window moved") throw new Error(`The result doesn't say that the window moved: ${JSON.stringify(result)}`);
-      if (result.seconds < 2 - TOLERANCE_S || result.seconds > moved + TOLERANCE_S) {
-        throw new Error(`The video is ${result.seconds} s long, and the window had moved by ${moved.toFixed(2)} s`);
+      await tools.run("osascript", ["-e", 'tell application "Finder" to activate']);
+      await sleep(1000);
+      // Set while it is hidden, so that only a picture from after it is back shows it.
+      setMix(0.8);
+      const result = await video.done();
+      if (result.early || !near(result.seconds, 12)) throw new Error(`The recording ended after ${result.seconds} s: ${result.early}`);
+      const did = result.window ?? {};
+      if (did.followed !== 1 || did.broughtBack !== 1 || !(did.hidden > 0)) throw new Error(`The result doesn't say what was done: ${JSON.stringify(did)}`);
+      const { frame } = await readMix(file, 11.5, "80.0");
+      // Black would be a picture taken while it was hidden.
+      for (let at = 0.5; at < 11.5; at += 0.5) {
+        const { colour } = await meanColour(file, at);
+        if (Math.max(...colour) < 20) throw new Error(`The frame at ${at} s is black`);
       }
-      return `${result.seconds.toFixed(2)} s, moved by ${moved.toFixed(2)} s, early: ${result.early}; ${await frames(file, [1])}`;
+      return `${result.seconds.toFixed(2)} s, moved and hidden by ${((Date.now() - began) / 1000 - 12).toFixed(1)} s; ${JSON.stringify(did)}; 80.0 % in ${path.basename(frame.file)}`;
     })),
   },
   {
-    name: "a window that changes size 2 s into its recording",
-    run: (folder) => allStopped(() => withGreenWindow([], async (id, tell) => {
-      const result = await recordWith(await tools.helperBinary(HELPER), folder, "resized.mov", id, 10, async () => {
+    name: "Live's main window, minimised as its recording is asked for",
+    run: (folder) => allStopped(async () => {
+      await tools.run("osascript", ["-e", 'tell application "System Events" to tell process "Live" to set value of attribute "AXMinimized" of (first window whose subrole is "AXStandardWindow") to true']);
+      await sleep(1500);
+      const file = path.join(folder, "minimised.mov");
+      fs.rmSync(file, { force: true });
+      const result = await (await recordVideo(file, { seconds: 2 })).done();
+      if (result.window?.broughtBack !== 1) throw new Error(`The result doesn't say that the window was brought back: ${JSON.stringify(result)}`);
+      return `${result.seconds.toFixed(2)} s; ${JSON.stringify(result.window)}; ${await frames(file, timesIn(result.seconds))}`;
+    }),
+  },
+  {
+    name: "Live's main window, as another app's window takes the whole screen",
+    run: (folder) => allStopped(() => withGreenWindow({}, async (id, tell) => {
+      const file = path.join(folder, "other-space.mov");
+      fs.rmSync(file, { force: true });
+      const video = await recordVideo(file, { seconds: 8 });
+      await sleep(1000);
+      await tell("fullscreen");
+      const result = await video.done();
+      if (result.early || !near(result.seconds, 8)) throw new Error(`The recording ended after ${result.seconds} s: ${result.early}`);
+      // Live's window stays where it is. Only the Spaces slide.
+      const { hidden, ...did } = result.window ?? {};
+      if (!(hidden > 0) || JSON.stringify(did) !== JSON.stringify({ broughtBack: 1 })) throw new Error(`The result doesn't say just that the window was hidden and brought back: ${JSON.stringify(result.window)}`);
+      return `${result.seconds.toFixed(2)} s; ${JSON.stringify(result.window)}; ${await frames(file, [6.5, 7, 7.5])}`;
+    })),
+  },
+  {
+    name: "a window half off its display, which is moved onto it and put back",
+    run: recordGreen("off-display", {
+      place: [-200, 200, 400, 300], seconds: 2,
+      check: (did, now) => (did.movedOntoDisplay && did.putBack && now[0] === -200 ? null : "It wasn't moved and put back"),
+    }),
+  },
+  {
+    name: "a window larger than its display, which is made to fit and put back",
+    run: recordGreen("too-large", {
+      place: [100, 100, 6000, 4000], seconds: 2,
+      check: (did, now) => (did.resizedToFit && did.putBack && now[2] === 6000 && !did.cut ? null : "It wasn't made to fit and put back"),
+    }),
+  },
+  {
+    name: "a window larger than its display that can't be made smaller, of which what shows is recorded",
+    run: recordGreen("too-large-fixed", {
+      place: [100, 100, 6000, 4000], flags: ["--fixed"], seconds: 2,
+      check: (did, now) => (did.cut && !did.resizedToFit && now[2] === 6000 ? null : "The result doesn't say that it is cut"),
+    }),
+  },
+  {
+    name: "a window that moves 3 times, which is followed",
+    run: recordGreen("moved", {
+      async during(tell) {
+        for (const place of ["500 300", "250 250", "600 200"]) {
+          await sleep(900);
+          await tell(`move ${place}`);
+        }
+      },
+      check: (did, now) => (did.followed === 3 && now[0] === 600 ? null : "It wasn't followed 3 times"),
+    }),
+  },
+  {
+    name: "a window that moves half off its display, which is moved back onto it",
+    run: recordGreen("moved-off", {
+      async during(tell) {
+        await sleep(1500);
+        await tell("move -200 300");
+      },
+      check: (did, now) => (did.movedBackOntoDisplay === 1 && now[0] >= 0 ? null : "It wasn't moved back onto its display"),
+      // Followed at once, half of it shows until it is back.
+      shows: 45,
+    }),
+  },
+  {
+    name: "a window that changes size 2 s into its recording, which is recorded whole",
+    run: recordGreen("resized", {
+      async during(tell) {
         await sleep(2000);
         await tell("resize 500 300");
-      });
-      if (result.early !== "The window changed size") throw new Error(`The result doesn't say that the window changed size: ${JSON.stringify(result)}`);
-      if (!near(result.seconds, 2)) throw new Error(`The video is ${result.seconds} s long`);
-      return `${result.seconds.toFixed(2)} s, early: ${result.early}`;
-    })),
+      },
+      check: (did, now) => (did.resized === 1 && now[2] === 500 ? null : "The result doesn't say that it changed size"),
+      // 5 wide in 4 is 80 % as high.
+      shows: 78,
+    }),
+  },
+  {
+    name: "a window that is minimised 4 times, which is brought back 3 times",
+    run: recordGreen("minimised", {
+      seconds: 16,
+      async during(tell) {
+        for (let n = 0; n < 4; n++) {
+          await sleep(3000);
+          await tell("minimise");
+        }
+      },
+      check: ({ hidden, ...did }) => (hidden > 1 && JSON.stringify(did) === JSON.stringify({ broughtBack: 3 }) ? null : "The result doesn't say just that it was hidden, and brought back 3 times"),
+    }),
   },
   {
     name: "a window that changes size just before its recording starts",
-    run: (folder) => allStopped(() => withGreenWindow([], async (id, tell) => {
+    run: (folder) => allStopped(() => withGreenWindow({}, async (id, tell) => {
       // Held between the list of windows and the look that says where the window is.
-      const listed = "watched = (id, display.frame)";
-      const helper = await changedHelper(folder, "video-late-look", listed, `${listed}\n        try? await Task.sleep(for: .seconds(4))`);
+      const looks = "        // Where it is now, not where the list had it.\n";
+      const helper = await changedHelper(folder, "video-late-look", looks, `        try? await Task.sleep(for: .seconds(4))\n${looks}`);
       const resized = sleep(3000).then(() => tell("resize 500 300"));
       const result = await recordWith(helper, folder, "resized-first.mov", id, 1);
       await resized;
@@ -573,7 +716,7 @@ const CASES = [
   },
   {
     name: "a window that one look at it misses",
-    run: (folder) => allStopped(() => withGreenWindow([], async (id) => {
+    run: (folder) => allStopped(() => withGreenWindow({}, async (id) => {
       const look = "    func look() -> Look {\n";
       const helper = await changedHelper(folder, "video-odd-look", look, `    var looks = 0\n${look}        looks += 1\n        if looks == 10 { return .gone }\n`);
       const result = await recordWith(helper, folder, "odd-look.mov", id, 3);
@@ -582,8 +725,21 @@ const CASES = [
     })),
   },
   {
+    name: "a window that the list of windows gives places it isn't at, as while macOS slides between Spaces or brings a minimised one back",
+    run: (folder) => allStopped(() => withGreenWindow({}, async (id, tell) => {
+      const look = "    func look() -> Look {\n";
+      const helper = await changedHelper(folder, "video-passing-place", look, `    var looks = 0\n${look}        looks += 1\n        if (40...49).contains(looks) { return .at(CGRect(x: -1500, y: 200, width: 400, height: 300), shown: true) }\n        if (60...69).contains(looks) { return .at(CGRect(x: 300, y: 300, width: 200, height: 150), shown: true) }\n`);
+      const result = await recordWith(helper, folder, "passing-place.mov", id, 3);
+      const { place } = await tell("where");
+      if (result.window || place[0] !== 200) throw new Error(`The result says that it was moved: ${JSON.stringify(result.window)}, at ${place.join(", ")}`);
+      const shares = await greenShares(result);
+      if (shares.some((share) => share < 97)) throw new Error(`Frames, every 0.2 s, show ${shares.join(", ")} % of the window`);
+      return `${result.seconds.toFixed(2)} s`;
+    })),
+  },
+  {
     name: "a window with a child window over its left half, which is recorded with it",
-    run: (folder) => allStopped(() => withGreenWindow(["--child"], async (id) => {
+    run: (folder) => allStopped(() => withGreenWindow({ flags: ["--child"] }, async (id) => {
       const result = await recordWith(await tools.helperBinary(HELPER), folder, "child.mov", id, 1);
       const { colour } = await meanColour(result.file, 0.5);
       // Half red, half green, where the window alone is green.

@@ -40,7 +40,7 @@ const runByNode = (file, args, options) => spawn(process.execPath, [file, ...arg
 const runToEnd = (file, args) => require("../tools.js").run(process.execPath, [file, ...args]);
 const RUN_BY_NODE = `(file, args, options) => require("node:child_process").spawn(process.execPath, [file, ...args], options)`;
 
-function fakeSystem(helper, { release = "25.6.0", windows = [{ id: 7, title: "Set", layer: 0 }], startedMs = 5000 } = {}) {
+function fakeSystem(helper, { release = "25.6.0", windows = [{ id: 7, title: "Set", layer: 0 }], startedMs = 5000, show = () => {} } = {}) {
   const calls = [];
   const said = [];
   return {
@@ -53,6 +53,8 @@ function fakeSystem(helper, { release = "25.6.0", windows = [{ id: 7, title: "Se
     wake: async () => { calls.push("wake"); },
     mainWindow: async () => { calls.push("mainWindow"); return { id: 7 }; },
     windows: async () => { calls.push("windows"); return windows; },
+    show: async () => { calls.push("show"); show(windows); },
+    shownMs: 0,
     binary: async () => { calls.push("binary"); return helper.file; },
     frontmost: async () => "com.example.app",
     spawn: runByNode,
@@ -151,9 +153,33 @@ test("a window given by id must be one of Live's on screen", async (t) => {
   const helper = fakeHelper(t, RECORDS_UNTIL_SIGINT);
   const system = fakeSystem(helper, { windows: [{ id: 3 }] });
   await assert.rejects(recordVideo(out(helper), { window: 4 }, system), /Live has no window 4 on screen/);
+  assert.deepEqual(system.calls, ["binary", "wake", "windows", "show", "windows"], "Live's windows are shown before it is given up");
   const video = await recordVideo(out(helper), { window: 3, seconds: 2 }, system);
   assert.deepEqual(helper.args().slice(2), ["window", "3", "2"]);
   await video.stop();
+});
+
+test("a window that is hidden or minimised is shown before its recording starts, and the helper is told so", async (t) => {
+  const helper = fakeHelper(t, `require("node:fs").writeFileSync(require("node:path").join(__dirname, "shown"), process.env.VIDEO_RECORDER_SHOWN_FIRST ?? "no");
+${RECORDS_UNTIL_SIGINT}`);
+  const told = () => fs.readFileSync(path.join(helper.folder, "shown"), "utf8");
+  await (await recordVideo(out(helper), {}, fakeSystem(helper))).stop();
+  assert.equal(told(), "no");
+  const system = fakeSystem(helper, { windows: [], show: (windows) => windows.push({ id: 9 }) });
+  await (await recordVideo(out(helper), { window: 9 }, system)).stop();
+  assert.equal(told(), "1");
+  // Live's main window, which is looked up another way.
+  const main = fakeSystem(helper);
+  let onScreen = false;
+  main.show = async () => { onScreen = true; };
+  main.mainWindow = async () => { if (!onScreen) throw new Error("window failed: Live has no window on screen"); return { id: 7 }; };
+  await (await recordVideo(out(helper), {}, main)).stop();
+  assert.equal(told(), "1");
+  assert.deepEqual(helper.args().slice(2, 4), ["window", "7"]);
+  const refused = fakeSystem(helper);
+  refused.mainWindow = async () => { throw new Error("not allowed"); };
+  await assert.rejects(recordVideo(out(helper), {}, refused), /not allowed/);
+  assert.ok(!refused.calls.includes("show"), "another failure shows nothing");
 });
 
 test("the helper is built before the display is woken, and the window looked up after, so a long build can't let it sleep again", async (t) => {

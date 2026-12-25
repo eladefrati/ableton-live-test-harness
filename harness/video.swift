@@ -1,21 +1,30 @@
 // Records a video of one of Live's windows, or of the main display, with ScreenCaptureKit, and
-// saves a frame of a video as a PNG (ADR-0016). macOS 15 or later (SCRecordingOutput).
+// saves a frame of a video as a PNG (ADR-0016). macOS 15 or later.
 //
 //   video record <out.mov> window <id> | screen <seconds> [then <finished.mov>]
 //   video frame <in.mov> <seconds> <out.png>
 //
 // record writes H.264 in a .mov, renamed to <finished.mov> once it is finished if that is given
-// (the captures folder writes in a hidden folder until then), at most 30 frames a second, the pointer included. A window is
-// recorded alone, behind other windows too; the display with everything on it. It prints
-// "recording" once the file has started, and on stopping one JSON line: {"seconds", "bytes"},
-// with "early", the reason, when it ended before it was stopped (its window closed, moved or
-// changed size).
+// (the captures folder writes in a hidden folder until then), at most 30 frames a second, the
+// pointer included. A window is recorded alone, behind other windows too; the display with
+// everything on it. It prints "recording" once the video has begun, and on stopping one JSON
+// line: {"seconds", "bytes"}, with "early", the reason, when it ended before it was stopped (its
+// window closed), and "window", what was done to a window so that its picture stayed right:
+//
+//   movedOntoDisplay, resizedToFit [w, h]    before it began, since its display didn't show it whole
+//   putBack                                  whether it is back where it was before that
+//   cut                                      it can't be made to fit: only what shows is recorded
+//   followed, resized                        times it moved, or changed size
+//   movedBackOntoDisplay                     times it was moved back after it left the display
+//   broughtBack, hidden                      times it was shown again, and seconds it was hidden,
+//                                            when the video stays on its last picture
+//
 // It stops after <seconds>, on SIGINT, SIGTERM or SIGHUP, when the process that started it
 // ends, or when nothing reads the run's output any more (fd 3, below), and finishes the file
 // each time. While it still waits for macOS's list of windows, it ends at once, with no file.
-// A file it was writing when it was killed is whole up to then, at <out.mov>, not renamed.
-// SCRecordingOutput writes it as it goes (a recorder killed 5 s in left 5 s). While it records
-// the display is kept on. A display that sleeps leaves the video on its last picture.
+// A file it was writing when it was killed can be read up to its last fragment, at <out.mov>, not
+// renamed. While it records the display is kept on. A display that sleeps leaves the video on its
+// last picture.
 //
 // frame saves the frame shown at <seconds> and prints {"at", "w", "h", "seconds"}: the time of
 // that frame, its size in pixels, and the video's length. The PNG has the resolution of the
@@ -30,8 +39,22 @@ import ScreenCaptureKit
 
 // How long a stopped recording may take to finish its file.
 let FINISH_SECONDS = 10.0
-// How long the result waits for the reason a stream ended by itself, once its file is finished.
-let REASON_SECONDS = 2.0
+let FRAME_RATE = 30
+// What a killed recorder can lose of the end of its video.
+let FRAGMENT_SECONDS = 0.5
+// The encoder's bits per second for each pixel, and the fewest whatever the size, below which the
+// picture of a small window is blurred. And the time between its whole pictures.
+let BITS_PER_PIXEL = 0.12
+let LEAST_BIT_RATE = 1_000_000
+let KEY_FRAME_SECONDS = 10
+// How often a recorded window is looked at.
+let LOOK_MS = 33
+// How long a window is off the screen before it is brought back, and the most times it is.
+let HIDDEN_SECONDS = 0.3
+let MOST_BROUGHT_BACK = 3
+// How long a window that shows again may take to fade in.
+let FADE_SECONDS = 0.5
+let CLOSED = "The window closed"
 // The process that started this one, taken first. The recording stops when it ends.
 let PARENT = getppid()
 
@@ -56,19 +79,16 @@ func printJSON(_ value: Any) {
 // metadata item holding the number as text.
 let SCALE_KEY = AVMetadataIdentifier(rawValue: "mdta/com.ableton-live-test-harness.pixels-per-point")
 
-// Writes the number of pixels per point into a finished video, replacing its movie header.
-func setScale(_ scale: Double, of video: URL) throws {
-    let movie = try AVMutableMovie(url: video, options: nil, error: ())
+func scaleItem(_ scale: Double) -> AVMetadataItem {
     let item = AVMutableMetadataItem()
     item.identifier = SCALE_KEY
     item.dataType = kCMMetadataBaseDataType_UTF8 as String
     item.value = String(scale) as NSString
-    movie.metadata += [item]
-    try movie.writeHeader(to: video, fileType: .mov, options: .addMovieHeaderToDestination)
+    return item
 }
 
-// The number setScale wrote into the video, or 1 if there is none, as in one whose recorder was
-// killed.
+// The number of pixels per point in the video, or 1 if there is none, as in one of another
+// program's.
 func scale(of video: AVAsset) async -> Double {
     guard let items = try? await video.load(.metadata),
           let item = AVMetadataItem.metadataItems(from: items, filteredByIdentifier: SCALE_KEY).first,
@@ -76,207 +96,339 @@ func scale(of video: AVAsset) async -> Double {
     return scale
 }
 
-final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOutputDelegate {
+// The window recorded: where it is, and what the recorder does to it so that its picture stays
+// right. What was done goes into the result.
+final class RecordedWindow {
+    let id: CGWindowID
+    let app: pid_t
+    // Its display, in points from the main display's top left, as every place here.
+    let display: CGRect
+    // The part of it that a window may take: all but the menu bar, which macOS keeps windows below.
+    let room: CGRect
+    // The window for Accessibility, or nil without that permission, when it can't be moved.
+    private var element: AXUIElement?
+    // Where it was, and where it was put, when it was moved before the recording.
+    private var before: CGRect?
+    private var put: CGRect?
+    // What was done to it, from more than one queue.
+    private let lock = NSLock()
+    private var done: [String: Any] = [:]
+    var did: [String: Any] { lock.withLock { done } }
+
+    enum Look: Equatable { case at(CGRect, shown: Bool), gone, untold }
+
+    init(id: CGWindowID, app: pid_t, display: CGRect, room: CGRect) {
+        self.id = id
+        self.app = app
+        self.display = display
+        self.room = room
+        let owner = AXUIElementCreateApplication(app)
+        // An app that is busy answers late. It isn't waited for longer than this.
+        AXUIElementSetMessagingTimeout(owner, 1)
+        // It is the one at the same place, which one just shown again is only once it is there.
+        for _ in 0..<20 where AXIsProcessTrusted() {
+            guard case .at(let place, _) = look() else { return }
+            element = Self.windows(of: owner).first { Self.place(of: $0) == place }
+            if let element {
+                AXUIElementSetMessagingTimeout(element, 1)
+                return
+            }
+            usleep(50_000)
+        }
+    }
+
+    static func windows(of owner: AXUIElement) -> [AXUIElement] {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(owner, kAXWindowsAttribute as CFString, &value) == .success else { return [] }
+        return value as? [AXUIElement] ?? []
+    }
+
+    static func place(of element: AXUIElement) -> CGRect? {
+        var (position, size): (CFTypeRef?, CFTypeRef?)
+        var place = CGRect.zero
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
+              AXValueGetValue(position as! AXValue, .cgPoint, &place.origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &place.size) else { return nil }
+        return place
+    }
+
+    // Where it is and whether it shows, that it is gone, or that macOS didn't say.
+    func look() -> Look {
+        // The function takes the ids themselves in place of the array's pointers.
+        var ids: [UnsafeRawPointer?] = [UnsafeRawPointer(bitPattern: UInt(id))]
+        guard let found = CGWindowListCreateDescriptionFromArray(CFArrayCreate(nil, &ids, 1, nil)) as? [[String: Any]] else { return .untold }
+        guard let window = found.first else { return .gone }
+        guard let bounds = window[kCGWindowBounds as String], let place = CGRect(dictionaryRepresentation: bounds as! CFDictionary) else { return .untold }
+        return .at(place, shown: window[kCGWindowIsOnscreen as String] as? Bool ?? false)
+    }
+
+    // The part of `place` that its display shows, in points from the display's top left.
+    func part(_ place: CGRect) -> CGRect {
+        place.intersection(display).offsetBy(dx: -display.minX, dy: -display.minY)
+    }
+
+    // Moves it, and makes it smaller if it must be, so that its display shows all of `place`, and
+    // waits up to 1 s for it to be there. Returns where it then is, or nil if it can't be moved.
+    private func fit(_ place: CGRect) -> CGRect? {
+        let size = CGSize(width: min(place.width, room.width), height: min(place.height, room.height))
+        let origin = CGPoint(x: min(max(place.minX, room.minX), room.maxX - size.width),
+                             y: min(max(place.minY, room.minY), room.maxY - size.height))
+        return set(CGRect(origin: origin, size: size), from: place)
+    }
+
+    private func set(_ place: CGRect, from old: CGRect) -> CGRect? {
+        guard let element else { return nil }
+        var (origin, size) = (place.origin, place.size)
+        let position = { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!) == .success }
+        guard position() else { return nil }
+        if size != old.size {
+            _ = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+            // One that won't take the size stays larger, and is moved with its top left in view.
+            _ = position()
+        }
+        var last = old
+        for _ in 0..<50 {
+            if case .at(let now, _) = look() {
+                if now == place { return now }
+                last = now
+            }
+            usleep(20_000)
+        }
+        return last
+    }
+
+    // Before the recording: puts a window that its display doesn't show whole fully onto it.
+    // Returns where it is.
+    func bringOntoDisplay(_ place: CGRect) -> CGRect {
+        guard !display.contains(place) else { return place }
+        let now = fit(place) ?? place
+        if now != place {
+            (before, put) = (place, now)
+            note("movedOntoDisplay", true)
+            if now.size != place.size { note("resizedToFit", [now.width, now.height]) }
+        }
+        return now
+    }
+
+    // Whether it is where the list of windows has it. While macOS slides from one Space to another,
+    // or brings back a minimised window, the list gives places and sizes that the window itself
+    // never has. Without Accessibility, the list is all there is.
+    func isReally(at place: CGRect) -> Bool {
+        guard let element else { return true }
+        return Self.place(of: element) == place
+    }
+
+    // During it: the same for a window that has left the display.
+    func bringBackOntoDisplay(_ place: CGRect) {
+        guard let now = fit(place), now != place else { return }
+        count("movedBackOntoDisplay")
+    }
+
+    // After it: puts a window moved before the recording back where it was, unless it has been
+    // moved since, or is gone.
+    func putBack() {
+        guard let before, let put else { return }
+        self.before = nil
+        guard case .at(let now, _) = look() else { return }
+        note("putBack", now == put && set(before, from: put) == before)
+    }
+
+    func note(_ what: String, _ value: Any) { lock.withLock { done[what] = value } }
+    func count(_ what: String) { lock.withLock { done[what] = (done[what] as? Int ?? 0) + 1 } }
+    func add(_ seconds: Double, to what: String) { lock.withLock { done[what] = (done[what] as? Double ?? 0) + seconds } }
+
+    // Whether its app could show it again: it is minimised, or its app is hidden or not in front.
+    // Live shows a plug-in's window only while it is in front.
+    func canBeBroughtBack() -> Bool {
+        guard let owner = NSRunningApplication(processIdentifier: app) else { return false }
+        return isMinimised() || owner.isHidden || !isInFront()
+    }
+
+    private func isMinimised() -> Bool {
+        guard let element else { return false }
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXMinimizedAttribute as CFString, &value) == .success && value as? Bool == true
+    }
+
+    // Asked anew each time: NSRunningApplication's own answer changes only with a run loop.
+    private func isInFront() -> Bool {
+        var value: CFTypeRef?
+        let owner = AXUIElementCreateApplication(app)
+        AXUIElementSetMessagingTimeout(owner, 1)
+        return AXUIElementCopyAttributeValue(owner, kAXFrontmostAttribute as CFString, &value) == .success && value as? Bool == true
+    }
+
+    // Shows it again, bringing its app to the front.
+    func bringBack() {
+        if isMinimised(), let element { AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
+        let owner = NSRunningApplication(processIdentifier: app)
+        if let id = owner?.bundleIdentifier {
+            // As macos.js activates Live. An app activated from here directly may be left behind.
+            let script = Process()
+            script.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            script.arguments = ["-e", "with timeout of 5 seconds", "-e", "tell application id \"\(id)\" to activate", "-e", "end timeout"]
+            (script.standardInput, script.standardOutput, script.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice, FileHandle.nullDevice)
+            if (try? script.run()) != nil { script.waitUntilExit() }
+        } else {
+            AXUIElementSetAttributeValue(AXUIElementCreateApplication(app), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
+    }
+}
+
+final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput {
     let file: URL
     let seconds: Double
     // What the file is renamed to once it is finished, if anything.
     let finished: URL?
     // The display's pixels per point as the recording started.
     let scale: Double
-    var stream: SCStream?
-    var output: SCRecordingOutput?
-    var stopping = false
-    // What a stop waits for, on the main queue: the stream saying that it captures, and its
-    // first picture. And whether a stop is waiting.
-    var capturing = false
-    var pictured = false
-    var stopWaits = false
-    // Whether the first picture has come, on the frames' queue.
-    var sawPicture = false
-    // Whether stop() was called, and why the stream ended before it was stopped, if it did.
-    // ScreenCaptureKit's callbacks come on queues of its own, so both are under a lock.
-    private let lock = NSLock()
-    private var stopAsked = false
-    private var endedEarly: String?
-    var stopped: Bool {
-        get { lock.withLock { stopAsked } }
-        set { lock.withLock { stopAsked = newValue } }
-    }
-    var early: String? {
-        get { lock.withLock { endedEarly } }
-        set { lock.withLock { endedEarly = newValue } }
-    }
+    // The window recorded, or nil for the display.
+    let window: RecordedWindow?
+    let config = SCStreamConfiguration()
+    var stream: SCStream!
+    var writer: AVAssetWriter!
+    var input: AVAssetWriterInput!
 
-    init(file: URL, seconds: Double, finished: URL?, scale: Double) {
+    // On the main queue: the stream says that it captures, the first picture has come, the
+    // recording has begun, with both, and it is stopping.
+    var (capturing, pictured, begun, stopping) = (false, false, false, false)
+    var early: String?
+    // Pictures come here, and the file is written here.
+    let pictures = DispatchQueue(label: "pictures")
+    // Accessibility and osascript, which can take seconds, are called here: to act on the window,
+    // and to ask where it is.
+    let hands = DispatchQueue(label: "hands")
+    let eyes = DispatchQueue(label: "eyes")
+
+    // On the pictures' queue: when the first and the last picture written were, whether the file is being finished, where
+    // the window is recorded, and from when on a picture of it is good. One that comes from
+    // `keepFrom` on but before that is kept, the last of them, since a window that stands still
+    // gives no other.
+    var (first, last): (CMTime?, CMTime?)
+    var finishing = false
+    var place = CGRect.null
+    var (keepFrom, goodFrom) = (CMTime.zero, CMTime.zero)
+    var kept: CMSampleBuffer?
+    // On the main queue: where the window was last recorded, since when it is hidden, and until
+    // when it may be fading in.
+    var followedTo = CGRect.null
+    var hiddenSince: Date?
+    var fadedIn = CMTime.zero
+
+    init(file: URL, seconds: Double, finished: URL?, scale: Double, window: RecordedWindow?) {
         self.file = file
         self.seconds = seconds
         self.finished = finished
         self.scale = scale
+        self.window = window
     }
 
-    // The window recorded and the display its place is counted from, or nil for the display.
-    var window: (id: CGWindowID, display: CGRect)?
-    let config = SCStreamConfiguration()
-    var windowWatch: DispatchSourceTimer?
+    static var now: CMTime { CMClockGetTime(CMClockGetHostTimeClock()) }
 
-    // Where the window is on its display, in points, that it is gone, not only off screen, or that
-    // macOS didn't say.
-    enum Look { case at(CGRect), gone, untold }
-    func look() -> Look {
-        guard let window else { return .untold }
-        // The function takes the ids themselves in place of the array's pointers.
-        var ids: [UnsafeRawPointer?] = [UnsafeRawPointer(bitPattern: UInt(window.id))]
-        guard let found = CGWindowListCreateDescriptionFromArray(CFArrayCreate(nil, &ids, 1, nil)) as? [[String: Any]] else { return .untold }
-        guard let first = found.first else { return .gone }
-        guard let bounds = first[kCGWindowBounds as String], let rect = CGRect(dictionaryRepresentation: bounds as! CFDictionary) else { return .untold }
-        return .at(rect.offsetBy(dx: -window.display.minX, dy: -window.display.minY))
-    }
-
-    // Why the window can be recorded no further, or nil while it can. The part of the display that
-    // is recorded can't follow it: a change to a stream's configuration ends its recording.
-    func whyWindowEnds() -> String? {
-        switch look() {
-        case .untold: return nil
-        case .gone: return "The window closed"
-        case .at(let place):
-            if place.size != config.sourceRect.size { return "The window changed size" }
-            return place == config.sourceRect ? nil : "The window moved"
-        }
-    }
-
-    // Looks at the window every 100 ms, and stops once two looks running give the same reason why
-    // it can be recorded no further, with that reason, so that one odd look ends nothing.
-    func watchWindow() {
-        var before: String?
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now(), repeating: .milliseconds(100))
-        timer.setEventHandler { [self] in
-            guard !stopping else { return timer.cancel() }
-            let why = whyWindowEnds()
-            if let why, why == before {
-                timer.cancel()
-                stop(because: why)
-            }
-            before = why
-        }
-        timer.resume()
-        windowWatch = timer
-    }
-
-    // Records `part` of what the filter's display shows, in points, or all of it.
-    func start(filter: SCContentFilter, part: CGRect?) throws {
-        let size = part?.size ?? filter.contentRect.size
-        config.width = Int((size.width * scale).rounded())
-        config.height = Int((size.height * scale).rounded())
-        if let part {
-            config.sourceRect = part
-            // The window alone, as a stream of the window has it.
+    // Records what the filter's display shows, or with a window the part where that is, `place`.
+    func start(filter: SCContentFilter, place: CGRect?) throws {
+        var size = filter.contentRect.size
+        if let window, let place {
+            (self.place, followedTo) = (place, place)
+            config.sourceRect = window.part(place)
             config.ignoreShadowsDisplay = true
+            size = config.sourceRect.size
         }
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        // H.264 has even sizes only.
+        config.width = Int((size.width * scale).rounded()) & ~1
+        config.height = Int((size.height * scale).rounded()) & ~1
+        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(FRAME_RATE))
         config.showsCursor = true
         config.queueDepth = 6
-        let stream = SCStream(filter: filter, configuration: config, delegate: self)
-        // The frames go to the file through the recording output; this output only notes that the
-        // first has come.
-        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
-        let recording = SCRecordingOutputConfiguration()
-        recording.outputURL = file
-        recording.outputFileType = .mov
-        recording.videoCodecType = .h264
-        let output = SCRecordingOutput(configuration: recording, delegate: self)
-        try stream.addRecordingOutput(output)
-        self.stream = stream
-        self.output = output
+
+        writer = try AVAssetWriter(outputURL: file, fileType: .mov)
+        writer.metadata = [scaleItem(scale)]
+        writer.movieFragmentInterval = CMTime(seconds: FRAGMENT_SECONDS, preferredTimescale: 600)
+        let bitRate = max(LEAST_BIT_RATE, Int(Double(config.width * config.height) * BITS_PER_PIXEL))
+        input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: config.width, AVVideoHeightKey: config.height,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: bitRate,
+                AVVideoExpectedSourceFrameRateKey: FRAME_RATE,
+                AVVideoMaxKeyFrameIntervalDurationKey: KEY_FRAME_SECONDS,
+            ],
+        ])
+        input.expectsMediaDataInRealTime = true
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+
+        stream = SCStream(filter: filter, configuration: config, delegate: self)
+        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: pictures)
         stream.startCapture { error in
-            if let error { fail("The recording couldn't start: \(error.localizedDescription)") }
             DispatchQueue.main.async {
+                if let error { self.giveUp("The recording couldn't start: \(error.localizedDescription)") }
                 self.capturing = true
-                self.stopIfReady()
-                if self.window != nil { self.watchWindow() }
+                self.beginIfReady()
             }
         }
+        if window != nil { watchWindow() }
     }
 
-    // Stops the stream; the recording output then finishes the file. The recording output says
-    // the file has started before the stream says it captures, and may say so before the first
-    // picture. A stream told to stop before the one refuses and captures on, and a file stopped
-    // before the other can't be finished, so a stop waits for both. `reason` is why it ends early.
-    // With none, the window may still have closed or changed just before.
+    // The video starts with its first picture, and is as long from there as asked.
+    func beginIfReady() {
+        guard capturing, pictured, !begun, !stopping else { return }
+        begun = true
+        print("recording")
+        fflush(stdout)
+        let sofar = pictures.sync { first.map { (Recorder.now - $0).seconds } ?? 0 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, seconds - sofar)) { self.stop() }
+    }
+
+    // Ends with an error. macOS is told that the capture has stopped as this process goes.
+    func failed(_ reason: String) -> Never {
+        window?.putBack()
+        fail(reason)
+    }
+
+    // The same before the recording has begun, with no file left.
+    func giveUp(_ reason: String) -> Never {
+        try? FileManager.default.removeItem(at: file)
+        failed(reason)
+    }
+
+    // Stops the stream and finishes the file, whose last picture lasts until now. `reason` is why
+    // it ends early. With none, the window may still have closed just before.
     func stop(because reason: String? = nil) {
-        guard !stopping, stream != nil else { return }
-        if let why = reason ?? whyWindowEnds() { early = why }
-        stopped = true
-        awaitFinish()
-        stopWaits = true
-        stopIfReady()
-    }
-
-    func stopIfReady() {
-        guard stopWaits, capturing, pictured else { return }
-        stopWaits = false
-        stream?.stopCapture { _ in }
-    }
-
-    func awaitFinish() {
+        guard !stopping else { return }
+        guard begun else {
+            giveUp("The recording was stopped before it started: "
+                + (capturing ? "no picture came. The display may be asleep" : "the stream never said that it captures"))
+        }
         stopping = true
+        early = reason ?? (window?.look() == .gone ? CLOSED : nil)
+        endHidden()
+        let end = Recorder.now
         DispatchQueue.main.asyncAfter(deadline: .now() + FINISH_SECONDS) {
-            // A stop still held, with the stream not ended by itself meanwhile.
-            if self.stopWaits, self.early == nil {
-                fail("The recording couldn't be stopped within \(Int(FINISH_SECONDS)) s: "
-                    + (self.capturing ? "no picture came. The display may be asleep" : "the stream never said that it captures"))
-            }
-            fail("The recording didn't finish its file within \(Int(FINISH_SECONDS)) s of stopping")
+            self.failed("The recording didn't finish its file within \(Int(FINISH_SECONDS)) s of stopping")
+        }
+        // A stream that has ended by itself refuses, and its file is finished all the same.
+        stream.stopCapture { _ in self.pictures.async { self.finish(at: end) } }
+    }
+
+    func finish(at end: CMTime) {
+        finishing = true
+        kept = nil
+        writer.endSession(atSourceTime: end)
+        input.markAsFinished()
+        writer.finishWriting {
+            guard self.writer.status == .completed else { self.failWriting() }
+            self.hands.async { self.report() }
         }
     }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard !sawPicture, buffer.imageBuffer != nil else { return }
-        sawPicture = true
-        DispatchQueue.main.async {
-            self.pictured = true
-            self.stopIfReady()
-        }
+    func failWriting() -> Never {
+        failed("The recording failed: \(writer.error?.localizedDescription ?? "its file couldn't be written")")
     }
 
-    // A stream that macOS ends, as when its display goes. The file is finished as on a stop, and
-    // the result says why it ended early.
-    func stream(_ stream: SCStream, didStopWithError error: Error) {
-        complain("The recording stopped: \(error.localizedDescription)")
-        early = error.localizedDescription
-        DispatchQueue.main.async {
-            if !self.stopping { self.awaitFinish() }
-        }
-    }
-
-    // The length counts from here, where the file starts. On the main queue, so "recording"
-    // comes only once the signals that stop the recording are handled (record()).
-    func recordingOutputDidStartRecording(_ output: SCRecordingOutput) {
-        DispatchQueue.main.async {
-            print("recording")
-            fflush(stdout)
-            DispatchQueue.main.asyncAfter(deadline: .now() + self.seconds) { self.stop() }
-        }
-    }
-
-    func recordingOutput(_ output: SCRecordingOutput, didFailWithError error: Error) {
-        fail("The recording failed: \(error.localizedDescription)")
-    }
-
-    // The length is read from the file, since recordedDuration came in whole seconds. A file
-    // finished before a stop is a stream that ended early. Nothing orders this and
-    // didStopWithError, which has the reason, so the result waits for it.
-    func recordingOutputDidFinishRecording(_ output: SCRecordingOutput) {
-        let endedItself = !stopped
-        let file = self.file
-        let finished = self.finished
+    func report() {
+        window?.putBack()
         Task {
-            // A video without it is still whole, and its frames read as 72 dpi.
-            do {
-                try setScale(self.scale, of: file)
-            } catch {
-                complain("The video's scale couldn't be written into it: \(error.localizedDescription)")
-            }
             let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
             guard let duration = try? await AVURLAsset(url: file).load(.duration) else {
                 fail("The recording finished, but \(file.path) can't be read as a video")
@@ -289,15 +441,162 @@ final class Recorder: NSObject, SCStreamDelegate, SCStreamOutput, SCRecordingOut
                 }
             }
             var result: [String: Any] = ["seconds": duration.seconds, "bytes": bytes]
-            let deadline = Date(timeIntervalSinceNow: REASON_SECONDS)
-            while endedItself, self.early == nil, Date() < deadline {
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-            if let early = self.early ?? (endedItself ? "The stream ended before it was stopped" : nil) {
-                result["early"] = early
-            }
+            if let early { result["early"] = early }
+            if let did = window?.did, !did.isEmpty { result["window"] = did }
             printJSON(result)
             exit(0)
+        }
+    }
+
+    // A picture is good if the window shows, where the recorder has it, now and since the last
+    // change. Others are left out, and the video stays on the last good one.
+    func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard !finishing, type == .screen, buffer.imageBuffer != nil,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              attachments.first?[.status] as? Int == SCFrameStatus.complete.rawValue else { return }
+        if let window {
+            let time = buffer.presentationTimeStamp
+            guard time >= keepFrom, window.look() == .at(place, shown: true) else { return }
+            if time < goodFrom {
+                kept = buffer
+                return
+            }
+        }
+        write(buffer)
+    }
+
+    // Writes the picture kept, at the time it is now, once it is good and if no other came.
+    func writeKept() {
+        guard !finishing, let picture = kept, Recorder.now >= goodFrom else { return }
+        kept = nil
+        guard window?.look() == .at(place, shown: true) else { return }
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: Recorder.now, decodeTimeStamp: .invalid)
+        var copy: CMSampleBuffer?
+        CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: picture, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &copy)
+        if let copy { write(copy) }
+    }
+
+    func write(_ picture: CMSampleBuffer) {
+        kept = nil
+        guard writer.status == .writing else { failWriting() }
+        // One that comes while the encoder is behind is left out too, and one from before the last,
+        // which can have been a picture kept.
+        let time = picture.presentationTimeStamp
+        guard input.isReadyForMoreMediaData, last.map({ time > $0 }) ?? true else { return }
+        let isFirst = first == nil
+        if isFirst {
+            first = time
+            writer.startSession(atSourceTime: time)
+        }
+        guard input.append(picture) else { failWriting() }
+        last = time
+        if isFirst {
+            DispatchQueue.main.async {
+                self.pictured = true
+                self.beginIfReady()
+            }
+        }
+    }
+
+    // A stream that macOS ends, as when its display goes. The file is finished as on a stop.
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        DispatchQueue.main.async {
+            guard !self.stopping else { return }
+            complain("The recording stopped: \(error.localizedDescription)")
+            if !self.begun { self.giveUp("The recording couldn't start: \(error.localizedDescription)") }
+            self.stop(because: error.localizedDescription)
+        }
+    }
+
+    // Looks at the window many times a second and keeps its picture right. What it sees counts once
+    // two looks running agree, so that one odd look, or a window still moving, does nothing.
+    var windowWatch: DispatchSourceTimer?
+    func watchWindow() {
+        guard let window else { return }
+        var before: RecordedWindow.Look?
+        var (tries, busy, asking) = (window.did["broughtBack"] as? Int ?? 0, false, false)
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(LOOK_MS))
+        timer.setEventHandler { [self] in
+            guard !stopping else { return timer.cancel() }
+            pictures.async { self.writeKept() }
+            let look = window.look()
+            defer { before = look }
+            guard look == before else { return }
+            switch look {
+            case .untold: return
+            case .gone: if begun { stop(because: CLOSED) } else { giveUp("The window closed before the recording started") }
+            case .at(_, shown: false):
+                let since = hiddenSince ?? Date()
+                hiddenSince = since
+                guard !busy, tries < MOST_BROUGHT_BACK, Date().timeIntervalSince(since) > HIDDEN_SECONDS else { return }
+                busy = true
+                hands.async {
+                    let can = window.canBeBroughtBack()
+                    if can { window.bringBack() }
+                    // Its app takes a moment to show it.
+                    let until = Date(timeIntervalSinceNow: can ? 3 : 1)
+                    var shown = false
+                    while !shown, Date() < until {
+                        if case .at(_, shown: true) = window.look() { shown = true } else { usleep(50_000) }
+                    }
+                    DispatchQueue.main.async {
+                        if can { tries += 1 }
+                        if can, shown { window.count("broughtBack") }
+                        busy = false
+                    }
+                }
+            case .at(let now, shown: true):
+                if hiddenSince != nil {
+                    endHidden()
+                    let shown = Recorder.now
+                    fadedIn = shown + CMTime(seconds: FADE_SECONDS, preferredTimescale: 600)
+                    let good = fadedIn
+                    pictures.async { if self.goodFrom < good { (self.keepFrom, self.goodFrom) = (shown, good) } }
+                }
+                guard now != followedTo, !asking else { return }
+                asking = true
+                eyes.async {
+                    let really = window.isReally(at: now)
+                    DispatchQueue.main.async { [self] in
+                        asking = false
+                        guard really, !stopping else { return }
+                        window.count(now.size == followedTo.size ? "followed" : "resized")
+                        follow(now)
+                        guard !window.display.contains(now), !busy else { return }
+                        busy = true
+                        hands.async {
+                            window.bringBackOntoDisplay(now)
+                            DispatchQueue.main.async { busy = false }
+                        }
+                    }
+                }
+            }
+        }
+        timer.resume()
+        windowWatch = timer
+    }
+
+    // Adds the time that the window was hidden to the result, in seconds.
+    func endHidden() {
+        guard let since = hiddenSince else { return }
+        hiddenSince = nil
+        window?.add(Date().timeIntervalSince(since), to: "hidden")
+    }
+
+    // Records the window where it now is. Its pictures are good again once the stream has changed.
+    func follow(_ now: CGRect) {
+        guard let window else { return }
+        followedTo = now
+        pictures.async { (self.place, self.keepFrom, self.goodFrom, self.kept) = (now, .positiveInfinity, .positiveInfinity, nil) }
+        config.sourceRect = window.part(now)
+        stream.updateConfiguration(config) { error in
+            if let error { complain("The recording couldn't follow the window: \(error.localizedDescription)") }
+            let changed = Recorder.now
+            DispatchQueue.main.async {
+                let good = max(changed + CMTime(value: 1, timescale: CMTimeScale(FRAME_RATE)), self.fadedIn)
+                self.pictures.async { if self.place == now { (self.keepFrom, self.goodFrom) = (changed, good) } }
+            }
         }
     }
 }
@@ -348,6 +647,9 @@ func stopWhenRunOutputCloses(_ stop: @escaping () -> Void) {
 
 // The variable that gives a recorder that goes on as a copy (takeOwnPath) the copy's path.
 let OWN_COPY = "VIDEO_RECORDER_COPY"
+
+// The variable that says that the run has brought the window back before this started.
+let SHOWN_FIRST = "VIDEO_RECORDER_SHOWN_FIRST"
 
 // The most copies at once, so the most recorders of one program is one more.
 let MOST_COPIES = 20
@@ -421,7 +723,8 @@ func record(_ file: URL, target: [String], seconds: Double, then finished: URL?)
             : "Recording the screen needs Screen Recording for the terminal app: \(error.localizedDescription)")
     }
     let filter: SCContentFilter
-    let watched: (id: CGWindowID, display: CGRect)?
+    var recorded: RecordedWindow?
+    var place: CGRect?
     if target[0] == "window" {
         guard let id = UInt32(target[1]), let window = content.windows.first(where: { $0.windowID == id })
         else { fail("No window \(target[1]) is on screen") }
@@ -434,32 +737,35 @@ func record(_ file: URL, target: [String], seconds: Double, then finished: URL?)
         }
         guard let display = content.displays.max(by: { area($0) < area($1) })
         else { fail("No display is available to record window \(target[1]) on") }
+        guard let owner = window.owningApplication else { fail("macOS didn't say whose window \(target[1]) is") }
+        let screen = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == display.displayID }
+        let menuBar = screen.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 0
+        let room = CGRect(x: display.frame.minX, y: display.frame.minY + menuBar, width: display.frame.width, height: display.frame.height - menuBar)
+        let made = RecordedWindow(id: id, app: owner.processID, display: display.frame, room: room)
+        // Already brought back once by the run, which found it hidden (video.js).
+        if getenv(SHOWN_FIRST) != nil { made.count("broughtBack") }
+        // Where it is now, not where the list had it.
+        switch made.look() {
+        case .at(let now, _): place = made.bringOntoDisplay(now)
+        case .gone: fail("The window closed before the recording started")
+        case .untold: fail("macOS didn't say where window \(target[1]) is")
+        }
+        if let place, !display.frame.contains(place) { made.note("cut", true) }
+        recorded = made
         filter = SCContentFilter(display: display, including: [window])
-        watched = (id, display.frame)
     } else {
         guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() })
         else { fail("The main display isn't available to record") }
         filter = SCContentFilter(display: display, excludingWindows: [])
-        watched = nil
     }
-    let scale = CGFloat(filter.pointPixelScale)
+    let made = Recorder(file: file, seconds: seconds, finished: finished, scale: Double(filter.pointPixelScale), window: recorded)
+    let start = place
     await MainActor.run {
-        let made = Recorder(file: file, seconds: seconds, finished: finished, scale: Double(scale))
-        made.window = watched
-        // Where it is now, not where the list had it.
-        var part: CGRect?
-        if watched != nil {
-            switch made.look() {
-            case .at(let place): part = place
-            case .gone: fail("The window closed before the recording started")
-            case .untold: fail("macOS didn't say where window \(target[1]) is")
-            }
-        }
         recorder = made
         do {
-            try made.start(filter: filter, part: part)
+            try made.start(filter: filter, place: start)
         } catch {
-            fail("The recording couldn't start: \(error.localizedDescription)")
+            made.giveUp("The recording couldn't start: \(error.localizedDescription)")
         }
     }
 }

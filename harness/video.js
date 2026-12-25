@@ -35,7 +35,7 @@ const MAX_SECONDS = 600;
 // The helper said "recording" 0.3 to 0.5 s after it started, measured; a first build takes
 // longer, but comes before this wait.
 const STARTED_MS = 15000;
-// macOS 15 is Darwin 24. SCRecordingOutput, which writes the file, came with it.
+// macOS 15 is Darwin 24.
 const FIRST_DARWIN = 24;
 
 const USAGE = "usage: cli.js video [<file.mov>] [--seconds <n>] [--window <id> | --screen] [-- <command...>]";
@@ -43,11 +43,13 @@ const FRAME_USAGE = "usage: cli.js video-frame <file.mov> <seconds> [<file.png>]
 
 const machine = {
   startedMs: STARTED_MS,
+  shownMs: 3000,
   captures: captures.CAPTURES,
   release: () => os.release(),
   wake: () => mac.wakeDisplay(),
   mainWindow: () => liveMainWindow(),
   windows: () => liveWindows(),
+  show: () => showLive(),
   binary: () => tools.helperBinary(HELPER_SOURCE),
   frontmost: () => mac.frontmostApp(),
   spawn,
@@ -55,7 +57,37 @@ const machine = {
   say: (text) => console.error(text),
 };
 
-// Refuses a Mac before macOS 15, where the helper doesn't build.
+// Shows Live's windows that are minimised, and brings it to the front, where alone a plug-in's
+// window shows.
+async function showLive() {
+  await mac.osascript(`tell application "System Events" to tell process "Live"
+repeat with w in windows
+try
+if value of attribute "AXMinimized" of w then set value of attribute "AXMinimized" of w to false
+end try
+end repeat
+end tell`);
+  await mac.activate();
+}
+
+// Finds the window to record with `find`, which resolves with nothing, or rejects saying that Live
+// has none on screen, if it isn't there. Then Live's windows are shown, and it is looked for
+// again for up to 3 s. Resolves with { found, shown }, whether they had to be.
+async function findWindow(find, system) {
+  const look = () => find().catch((error) => {
+    if (!/no window on screen/.test(error.message)) throw error;
+  });
+  const found = await look();
+  if (found) return { found, shown: false };
+  await system.show();
+  for (const until = Date.now() + system.shownMs; ;) {
+    const now = await look();
+    if (now || Date.now() >= until) return { found: now, shown: true };
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+// Refuses a Mac before macOS 15, the oldest that the helper was written for.
 function requireMacOS15(system) {
   const darwin = Number(system.release().split(".")[0]);
   if (!(darwin >= FIRST_DARWIN)) throw new VideoError(`Recording a video or reading its frames needs macOS 15 or later; this Mac runs Darwin ${system.release()}`);
@@ -91,7 +123,8 @@ function parseVideoArgs(argv) {
 // once the helper says it records, with { file, pid, stop(), done() }: `pid` is the helper's,
 // stop() ends the recording now, done() waits for it to end by itself, and both resolve with
 // { file, seconds, bytes }, the video's length and size, with `early`, the reason, when it
-// ended before it was stopped (its window closed), or reject with the helper's reason.
+// ended before it was stopped (its window closed), and `window`, what was done to the window so
+// that its picture stayed right (video.swift), or reject with the helper's reason.
 async function recordVideo(file, { window, screen = false, seconds = MAX_SECONDS } = {}, system = machine) {
   requireMacOS15(system);
   if (screen && window !== undefined) throw new VideoError("Record a window or the screen, not both");
@@ -111,14 +144,14 @@ async function recordVideo(file, { window, screen = false, seconds = MAX_SECONDS
     }
     throw new VideoError(`The display couldn't be woken for the recording: ${error.message}`, { cause: error });
   });
-  let target;
-  if (screen) {
-    target = ["screen"];
-  } else if (window === undefined) {
-    target = ["window", String((await system.mainWindow()).id)];
-  } else {
-    if (!(await system.windows()).some((w) => w.id === window)) throw new VideoError(`Live has no window ${window} on screen`);
-    target = ["window", String(window)];
+  let target = ["screen"];
+  let shown = false;
+  if (!screen) {
+    const find = window === undefined ? system.mainWindow : async () => (await system.windows()).find((w) => w.id === window);
+    const looked = await findWindow(find, system);
+    if (!looked.found) throw new VideoError(window === undefined ? "Live has no window on screen" : `Live has no window ${window} on screen`);
+    shown = looked.shown;
+    target = ["window", String(looked.found.id)];
   }
   if (file !== undefined) {
     file = path.resolve(file);
@@ -133,7 +166,8 @@ async function recordVideo(file, { window, screen = false, seconds = MAX_SECONDS
   // recording must end when the run says, after a command it wraps has ended. The run's stderr
   // goes as fd 3, which the helper watches. Over ssh, a session that ends closes it.
   const child = system.spawn(binary, ["record", capture.writing, ...target, String(seconds), ...(moves ? ["then", file] : [])],
-    { stdio: ["ignore", "pipe", "pipe", 2], detached: true });
+    // The helper counts the times the window is brought back, this one too.
+    { stdio: ["ignore", "pipe", "pipe", 2], detached: true, ...(shown ? { env: { ...process.env, VIDEO_RECORDER_SHOWN_FIRST: "1" } } : {}) });
   let [said, complained] = ["", ""];
   child.stdout.on("data", (data) => { said += data; });
   child.stderr.on("data", (data) => { complained += data; });
