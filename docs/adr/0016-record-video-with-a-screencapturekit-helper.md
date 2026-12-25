@@ -113,11 +113,19 @@ and it marks every run log as made with uncommitted changes.
   window, minimised or hidden, was back within 1.1 and 2.4 s, and a plug-in's window that Live
   hid within 2.5 s. Each of 9 recordings that started was told as stopped, one of a recorder
   killed with SIGKILL and one of a window that closed included.
-- A recorder that is killed itself loses what came after its last fragment: with a fragment each
-  second, 2.0 s of about 2.6 s were left. `SCRecordingOutput` lost none. A run that is killed
-  loses nothing, since its recorder finishes the file.
-- The bit rate is the harness's choice. At the encoder's own, 5 s of Live's window took 1.08 MB,
-  where `SCRecordingOutput` took 0.44 MB.
+- macOS's list of windows gives a window places and sizes that it never has while macOS slides
+  between Spaces or brings a minimised one back. A recorder that believed them moved a window
+  that had stayed where it was. So Accessibility confirms each new place before it is followed.
+- With another app's window in full screen, in a Space of its own, Live's window was brought back
+  within 1.3 s. A window across two displays is untried: the Mac had one.
+- A recorder that is killed itself loses what came after its last fragment. With one each 0.5 s,
+  it lost up to 0.4 s. `SCRecordingOutput` lost none. A run that is killed loses nothing, since
+  its recorder finishes the file.
+- The bit rate is the harness's choice: 0.12 bits a second for each pixel, and 1 Mbit a second at
+  the least. With Live playing, its window took 0.10 MB a second, where `SCRecordingOutput` took
+  0.09 to 0.11, and the display 0.10, where it took 0.15 to 0.30. The frames differed by 0.4 of 255
+  at the most, on average, and their text read as well. A plug-in's window of 968 x 548 pixels
+  took 0.11 MB a second in both. Below the least rate, its picture was visibly blurred.
 - A capture left in the captures folder is deleted once a capture is saved there more than 7
   days after it. A capture to keep is moved out of it, or made at a path of the person's from the
   start.
