@@ -276,8 +276,7 @@ text.
 ### Plug-in windows and the click guard
 
 - A plug-in's own window is titled `<device>/<track>` ("Plugin/1-MIDI"), floats at window
-  layer 3, and holds Live's 19-point title bar above the plug-in's editor. Accessibility
-  shows the editor as the window's one group, with the editor's frame. The window is off
+  layer 3, and holds Live's 19-point title bar above the plug-in's editor. The window is off
   screen, though open, while Live is in the background and while the display sleeps. It
   returns when Live comes to the front with the display on. A click posted while it was
   hidden went to Live's main window under it.
@@ -341,23 +340,25 @@ text.
   track took the window of the first off screen, and deleting the second didn't bring it
   back until it was opened again (Live 13.0b32). Whether Live's Multiple Plug-In Windows
   setting changes either wasn't tried. The guard refuses two such windows. AUDelay's
-  window is 484 x 274 points, with the one group Accessibility shows in it, 444 x 80, at the
-  bottom. Moved to the screen's top through Accessibility, the window stops below the menu
-  bar, 30 points down, so that group can't come under the overlay's pill, which is 38 points
-  high and starts 6 points below the menu bar.
-- The one group in a plug-in's window isn't always its editor, and some windows have none.
-  `device-ui.swift` takes that group for the editor, and refuses a window with any other
-  number of groups ("has 0 groups, not one editor"), for `locate`, a press, a drag and a
-  capture alike. Of 13 of Apple's effects, only AUDelay's window had one group with a height:
-  the box of its two sliders, under the graph that fills the rest of its editor, which no
-  group covers. So a capture of AUDelay's editor is that box, 444 x 80 points, and a point is
-  measured from the box's corner. Nine had no group (AUFilter, AUGraphicEQ, AUNBandEQ,
-  AUPitch, AUMatrixReverb, AUDistortion, AUPeakLimiter, AUParametricEQ and AURoundTripAAC),
-  two had one group 0 points high, whose capture fails in the crop (AUMultibandCompressor
-  and AUDynamicsProcessor), and AUNetSend had two (Live 13.0b32, macOS 26.7.2, Apple
-  silicon, 2 pixels per point). While AUNetSend was loaded, Live listened on TCP port 52800.
-  So `checks/editor-guards.js` loads AUPeakLimiter for its case of an editor with other than
-  one group, and has no case of two.
+  window is 484 x 274 points. Moved to the screen's top through Accessibility, the window
+  stops below the menu bar, 30 points down, so the top of its editor can come under the
+  overlay's pill, which is 38 points high and starts 6 points below the menu bar.
+- The Accessibility groups in a plug-in's window don't tell where its editor is. Of 13 of
+  Apple's effects, only AUDelay's window had one group with a height, 444 x 80 points: the box
+  of its two sliders, under the graph that fills the rest of its editor. Nine had no group
+  (AUFilter, AUGraphicEQ, AUNBandEQ, AUPitch, AUMatrixReverb, AUDistortion, AUPeakLimiter,
+  AUParametricEQ and AURoundTripAAC), two had one group 0 points high
+  (AUMultibandCompressor and AUDynamicsProcessor), and AUNetSend had two (Live 13.0b32, macOS
+  26.7.2, Apple silicon, 2 pixels per point). While AUNetSend was loaded, Live listened on TCP
+  port 52800. A window's close button does tell: it is in the middle of the title bar, 7 x 3
+  points, 8 points below the window's top, in the windows of AUDelay, AUPeakLimiter and
+  AUMultibandCompressor alike, so the title bar is 19 points high (Live 13.0b32, macOS 26.7.3,
+  an Intel Mac). `device-ui.swift` takes all of the window below that for the editor, for
+  `locate`, a press, a drag and a capture alike, and refuses a window with no close button. So
+  a point in AUDelay's editor is measured from the window's left edge and the title bar's
+  bottom, and its editor is 484 x 255 points. AppKit's own figure for the title bar of a
+  floating panel can't stand in for the button: it was 24 points in a program built with the
+  macOS 26 SDK.
 - While a notification banner shows, from any app, Notification Center holds a transparent
   window the size of the screen at layer 21. The window is gone about 4 s after the banner
   appeared on an Apple-silicon Mac and 5.3 s after on an Intel one. A second notification

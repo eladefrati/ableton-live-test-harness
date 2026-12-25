@@ -35,7 +35,8 @@
 // It says nothing about what the click did. The check reads that from Live.
 //
 // A plug-in's own window, the one its editor opens in (ADR-0008), at points measured in the
-// editor from its top left, given with the editor's size in points:
+// editor from its top left, given with the editor's size in points. The editor is all of the
+// window below Live's title bar, with whatever the plug-in's format adds around its controls:
 //
 //   const editor = await openPluginWindow(live, { track, device, size: [400, 120],
 //     controls: { Button: { x: 100, y: 40 } } });

@@ -35,9 +35,11 @@ written".
 ## Measure a plug-in's points
 
 1. Run `node harness/cli.js plugin-window <track> <device> [<png>]`. It prints the editor's
-   size (`editor: {w, h}`, the `size` to give) and saves a picture of the editor.
+   size (`editor: {w, h}`, the `size` to give) and saves a picture of the editor: all of the
+   window below Live's title bar.
 2. Take each control's centre from the plug-in's own layout code, whose coordinates are these
-   points when the editor isn't scaled, or from the picture. The picture's pixels are points
+   points when the editor isn't scaled and fills the window below the title bar, or from the
+   picture. The picture's pixels are points
    times the display's scale, which is the picture's width in pixels divided by `editor.w`.
 3. Press each control once, and check that the parameter Live reads is the one meant, as a
    check does.

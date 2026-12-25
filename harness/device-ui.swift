@@ -10,8 +10,13 @@
 //   device-ui device <title>          the one device of that title in Device Detail, which
 //                                     shows the selected track's devices: {"x", "y", "w",
 //                                     "h"} in points, as Accessibility frames it
-//   device-ui plugin-editor <title>   the plug-in window of that title and its editor:
+//   device-ui plugin-editor <title>   the plug-in window of that title and its editor, the
+//                                     window below Live's title bar:
 //                                     {"id", "x", "y", "w", "h", "editor": {"x", "y", "w", "h"}}
+//   device-ui editor-frame <x> <y> <w> <h> <bx> <by> <bw> <bh>
+//                                     the editor plugin-editor finds in a window of the first
+//                                     frame whose close button has the second: {"x", "y",
+//                                     "w", "h"}. Reads no window
 //   device-ui plugin-move <title> <x> <y>
 //                                     moves the plug-in window of that title through
 //                                     Accessibility so that its top left is at <x> <y>, whole
@@ -305,9 +310,17 @@ func pluginWindow(_ action: String, _ device: String) {
     printJSON(["open": isOpen(button)])
 }
 
-// The plug-in window titled `title` (Live names it "<device>/<track>") and its editor: the one
-// group in it, below Live's title bar. Only on screen while Live is in front and the display
-// is on.
+// The editor in a plug-in's window: all of the window below Live's title bar, in whose middle,
+// from top to bottom, the close button is (ADR-0008). Nil if the button isn't in the window's
+// upper half, as when Accessibility gave no frame for it: the title bar isn't known then.
+func editorFrame(window: CGRect, closeButton: CGRect) -> CGRect? {
+    let titleBar = 2 * (closeButton.midY - window.minY)
+    guard closeButton.height > 0, window.contains(closeButton), titleBar < window.height else { return nil }
+    return CGRect(x: window.minX, y: window.minY + titleBar, width: window.width, height: window.height - titleBar)
+}
+
+// The plug-in window titled `title` (Live names it "<device>/<track>") and its editor. Only on
+// screen while Live is in front and the display is on.
 func pluginEditor(_ title: String) -> (id: Int, window: CGRect, editor: CGRect) {
     let shown = clickableWindows().filter { isLive($0) && $0[kCGWindowName as String] as? String == title }
     guard shown.count == 1 else {
@@ -316,9 +329,12 @@ func pluginEditor(_ title: String) -> (id: Int, window: CGRect, editor: CGRect) 
     let window = bounds(shown[0])
     let matching = axWindows(liveElement()).filter { attribute($0, kAXTitleAttribute) as? String == title && frame($0) == window }
     guard matching.count == 1 else { fail("Accessibility shows \(matching.count) windows titled \(title)") }
-    let groups = children(matching[0]).filter { attribute($0, kAXRoleAttribute) as? String == kAXGroupRole }
-    guard groups.count == 1 else { fail("The plug-in window \(title) has \(groups.count) groups, not one editor") }
-    return (number(shown[0]), window, frame(groups[0]))
+    guard let button = attribute(matching[0], kAXCloseButtonAttribute),
+          let editor = editorFrame(window: window, closeButton: frame(button as! AXUIElement))
+    else { fail("The plug-in window \(title) shows no close button in a title bar, so its editor can't be told from the title bar") }
+    // A window that moved between the two reads would give a title bar of another height.
+    guard frame(matching[0]) == window else { fail("The plug-in window \(title) moved while its title bar was read") }
+    return (number(shown[0]), window, editor)
 }
 
 // How long a moved window may take to be where it was put.
@@ -1208,6 +1224,12 @@ case "device":
 case "plugin-editor":
     guard arguments.count == 3 else { fail("usage: device-ui plugin-editor <title>") }
     printEditor(arguments[2])
+case "editor-frame":
+    let numbers = arguments.dropFirst(2).compactMap { Double($0) }
+    guard arguments.count == 10, numbers.count == 8 else { fail("usage: device-ui editor-frame <x> <y> <w> <h> <bx> <by> <bw> <bh>") }
+    let frames = [0, 4].map { CGRect(x: numbers[$0], y: numbers[$0 + 1], width: numbers[$0 + 2], height: numbers[$0 + 3]) }
+    guard let editor = editorFrame(window: frames[0], closeButton: frames[1]) else { fail("No title bar can be told from a close button at \(frames[1]) in a window at \(frames[0])") }
+    printJSON(["x": editor.minX, "y": editor.minY, "w": editor.width, "h": editor.height])
 case "plugin-move":
     guard arguments.count == 5, let x = Double(arguments[3]), let y = Double(arguments[4]), x.isFinite, y.isFinite
     else { fail("usage: device-ui plugin-move <title> <x> <y>") }
@@ -1290,7 +1312,7 @@ case "click-drag":
     clickDrag(id, click: click, gapMs: numbers[2], point, by: delta, hold: hold)
 default:
     fail("usage: device-ui window | windows | device <title> | text <png> | crop <png> <width> <x> <y> <w> <h> <out> | hover <window> <x> <y> | click <window> <x> <y> [double [<ms> <dx> <dy> <clicks>] | shift] | "
-        + "plugin-window state|open|close <device> | plugin-editor <title> | plugin-move <title> <x> <y> | click-editor <title> <x> <y> <w> <h> [right] | "
+        + "plugin-window state|open|close <device> | plugin-editor <title> | editor-frame <x> <y> <w> <h> <bx> <by> <bw> <bh> | plugin-move <title> <x> <y> | click-editor <title> <x> <y> <w> <h> [right] | "
         + "drag <window> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | "
         + "click-drag <window> <cx> <cy> <ms> <x> <y> <dx> <dy> [hold <ms> <dx2> <dy2>] | drag-editor <title> <x> <y> <w> <h> <dx> <dy> | "
         + "close-menu <window> <at> | drag-file <window> <x> <y> <target> <tx> <ty> | drag-file-editor <title> <x> <y> <w> <h> <slot>")

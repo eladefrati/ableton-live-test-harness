@@ -284,11 +284,13 @@ projects whose checks it runs beside it.
     is refused, moving nothing, and a window that ends anywhere else, as macOS keeps it below
     the menu bar, throws, saying where it is. To clear a clip slot for `dragFile`, put it at
     the bottom right of `liveMainWindow()`, left of which are the tracks a check makes.
-  - `capture(file)` saves a PNG of the editor without Live's title bar.
+  - `capture(file)` saves a PNG of the whole editor, without Live's title bar.
   - `close()` closes the window.
 
   `size` is the editor's `[w, h]`, and `controls` is `{name: {x, y}}`, each control's centre.
-  Both are in points from the editor's top left. Live shows the window only while it is in
+  Both are in points from the editor's top left. The editor is all of the window below Live's
+  title bar, whichever of its parts Accessibility shows. The title bar's height is read from
+  the window's close button, and a window without one is refused. Live shows the window only while it is in
   front with the display on, so `press` and `capture` wake the display and bring Live to the
   front. `capture` gives the front back. A press throws `DeviceUiError` without clicking
   unless the screen is unlocked, the editor is `size`, the point is inside it, and the
@@ -544,12 +546,13 @@ projects whose checks it runs beside it.
   the helper's exit status and error, the mouse events the helper posted
   (`checks/event-tap.swift`, a listen-only event tap), and Dry/Wet Mix, read over OSC.
   A click, a right-click and a drag reach the editor, under the overlay's glow too, and the
-  drag moves the slider as measured. Each command is refused, posting nothing and leaving the
+  drag moves the slider as measured. They reach a point just under the title bar of Apple's
+  AUPeakLimiter too, whose window shows Accessibility no group. Each command is refused, posting nothing and leaving the
   value as it was, in these cases:
 
   - a window of another app over the point
   - an editor that isn't the size given, by its width or by its height
-  - a point on any of the editor's four edges, or left of it in its window
+  - a point on any of the editor's four edges, left of it, or on the window's title bar
   - the plug-in's window closed
   - a coordinate that is no number
   - a notification's banner that keeps the screen covered past the 10 s the helper waits for
@@ -572,10 +575,9 @@ projects whose checks it runs beside it.
   These cases are not run:
 
   - the locked screen, since staging it would lock the Mac
-  - a point under the pill, which AUDelay's editor can't reach, lying 194 points below the
-    top of its window
+  - a point under the pill, whose refusal by the same guard `pointer-guards.js` checks
   - two windows of the editor's title, which Live doesn't show at once
-  - an editor with other than one group in its window
+  - a window with no close button, since each plug-in's window looked at has one
 
   The check takes the pointer, so it runs only on the click host, with Live open. It brings
   Live to the front, deletes its track at the end, and takes about 140 s.

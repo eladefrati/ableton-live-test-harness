@@ -4,20 +4,20 @@
 // Checks what device-ui.swift's click-editor, its right-click (ADR-0024) included,
 // drag-editor, and drag-file-editor (ADR-0025) refuse (ADR-0008), in Live, on
 // the editor of Apple's AUDelay, which every Mac has. pointer-guards.js can't run these two,
-// because they take only a plug-in window of Live's, whose editor they read from Live through
+// because they take only a plug-in window of Live's, whose title bar they read from Live through
 // Accessibility. The check adds an audio track with AUDelay, opens its window, and runs the
 // helper against the editor's Dry/Wet Mix slider, as a run does, with a click token, once for
 // each command in each case. It compares the helper's exit status and error, the mouse events
 // the helper posted (checks/event-tap.swift) and Dry/Wet Mix, read over OSC, a drag's waited
 // for up to 2 s. A refused command posts nothing and leaves the value as it was. Each command first reaches the editor, under
-// harness-computer-use's border too, which the guard skips; then it is refused for a window
+// harness-computer-use's border too, which the guard skips; and it reaches a point just under the
+// title bar of a window whose editor shows Accessibility no group, that of Apple's
+// AUPeakLimiter, loaded for the case; then it is refused for a window
 // of another app over the point (checks/pointer-target.swift), or one that comes over it
 // during the hover, the helper suspended by the tap at the hover's first move until that
 // window shows; for an editor that isn't the size given, a point on or outside the editor's
-// edge, a drag by a distance the helper refuses or one that would end off the screen; for
-// the plug-in's window closed; for an editor with other than one group in its window, that of
-// Apple's AUPeakLimiter, loaded for the case, which has none; for a stopped run, whose token
-// is gone; for a coordinate that is no number; and last for a notification's banner that
+// edge, on the window's title bar too, a drag by a distance the helper refuses or one that would
+// end off the screen; for the plug-in's window closed; for a stopped run, whose token is gone; for a coordinate that is no number; and last for a notification's banner that
 // covers the screen for longer than the 10 s the helper waits for it to go. drag-file-editor runs the cases that refuse before its
 // press, against the empty clip slot of the check's track in its first scene, with the
 // plug-in's window moved to the bottom right of Live's main window with moveTo (ADR-0026), so
@@ -28,13 +28,11 @@
 // cases, moveTo must refuse a place off the screen, moving nothing, and throw for the top of
 // the screen, which macOS keeps the window below, saying where the window is; and the helper's
 // plugin-move, for a stopped run, must exit as stopped, moving nothing. Not run: the locked screen, since staging it would
-// lock the Mac; a point under harness-computer-use's pill, which AUDelay's editor can't reach
-// (it lies 194 points below the top of its window, which macOS keeps below the menu bar);
-// two windows of the editor's title, which Live doesn't show at once, since it hides the
-// plug-in windows of a track that isn't selected, and the harness opens a window only for a
-// device whose name is the only one of its track; and an editor with more than one group,
-// which of the Apple effects looked at only AUNetSend has, which makes Live listen on the
-// network (live-notes.md). It takes the pointer, so it runs only on the click host
+// lock the Mac; a point under harness-computer-use's pill, whose refusal by the same guard
+// pointer-guards.js checks; two windows of the editor's title, which Live doesn't show at once,
+// since it hides the plug-in windows of a track that isn't selected, and the harness opens a window only for a
+// device whose name is the only one of its track; and a window with no close button,
+// since each plug-in's window looked at has one. It takes the pointer, so it runs only on the click host
 // ("clickHost" in harness/local.json), with Live open; it brings Live to the front. The track
 // is deleted at the end. Exits 1 on failure.
 //
@@ -54,13 +52,16 @@ const HARNESS = path.join(__dirname, "..");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const ITEM = "AUv2/Apple/AUDelay";
-// A plug-in whose window shows Accessibility no group (live-notes.md).
+// A plug-in whose window shows Accessibility no group (live-notes.md), its editor's size, and a
+// point in the editor's top left corner, where it has no control.
 const GROUPLESS_ITEM = "AUv2/Apple/AUPeakLimiter";
+const GROUPLESS_SIZE = [447, 167];
+const GROUPLESS_POINT = { x: 4, y: 4 };
 const TRACK = "editor-guards";
 // AUDelay's editor and its Dry/Wet Mix slider, in points from the editor's top left, and
 // what a drag 10 points right from the middle of the slider sets (live-notes.md).
-const SIZE = [444, 80];
-const SLIDER = { x: 263, y: 26 };
+const SIZE = [484, 255];
+const SLIDER = { x: 283, y: 201 };
 const PARAMETER = "Dry/Wet Mix";
 const FROM = 0.5;
 const DRAGGED_TO = 0.7145;
@@ -232,7 +233,8 @@ const CASES = [
   outside("on the editor's top edge", () => ({ x: SLIDER.x, y: 0 })),
   outside("on the editor's right edge", () => ({ x: SIZE[0], y: SLIDER.y })),
   outside("on the editor's bottom edge", () => ({ x: SLIDER.x, y: SIZE[1] })),
-  outside("left of the editor, in its window", () => ({ x: -10, y: SLIDER.y })),
+  outside("left of the editor", () => ({ x: -10, y: SLIDER.y })),
+  outside("on the window's title bar", () => ({ x: SLIDER.x, y: -1 })),
   distance("by a fraction of a point", [10.5, 0]),
   distance("of no distance", [0, 0]),
   distance("over the longest drag", [MAX_DRAG + 1, 0]),
@@ -256,8 +258,8 @@ const CASES = [
     ...refused((the) => new RegExp(`^${literal(`The plug-in window ${the.title} isn't on screen`)}$`)),
   },
   {
-    name: "an editor with other than one group in its window, here none, is refused",
-    commands: REFUSING,
+    name: "a click, a right-click and a drag reach a point just under the title bar of an editor that shows Accessibility no group",
+    commands: ALL,
     // A second plug-in after AUDelay on the check's track, its window open. Afterwards it is
     // deleted, and AUDelay's window opened again, since the other's can take it off screen.
     setup: async (the, rig) => {
@@ -275,15 +277,18 @@ const CASES = [
       try {
         if (device <= rig.device) throw new Error(`the second plug-in loaded at ${device}, not after AUDelay at ${rig.device}`);
         other = await openPluginWindow(rig.live, { track: rig.track, device });
-        the.groupless = other.title;
+        const { title, window, x, y } = await findEditor(other);
+        Object.assign(the, { title, window, x, y, px: x + GROUPLESS_POINT.x, py: y + GROUPLESS_POINT.y });
       } catch (error) {
         await undo();
         throw error;
       }
       return undo;
     },
-    args: (command, the) => commandLine(command, the.groupless, { slot: the.slot }),
-    ...refused((the) => new RegExp(`^${literal(`The plug-in window ${the.groupless} has 0 groups, not one editor`)}$`)),
+    args: (command, the) => commandLine(command, the.title, { at: GROUPLESS_POINT, size: GROUPLESS_SIZE }),
+    status: 0,
+    events: (command) => command,
+    value: "same",
   },
   {
     name: "a run that was stopped, its token gone, posts nothing",

@@ -2222,6 +2222,24 @@ test("the helper refuses a timed double-click whose wait, offset or click count 
   }
 });
 
+// Runs the real helper on frames Accessibility gave for stock effects' windows and their close
+// buttons (live-notes.md), one with a group over part of its editor, one with none.
+test("the helper takes all of a plug-in's window below its title bar for the editor, wherever the window is", { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async () => {
+  const helper = await tools.helperBinary(path.join(__dirname, "..", "device-ui.swift"));
+  const editor = async (window, button) => JSON.parse(await tools.run(helper, ["editor-frame", ...window, ...button]));
+  assert.deepEqual(await editor([140, 160, 484, 274], [146, 168, 7, 3]), { x: 140, y: 179, w: 484, h: 255 });
+  assert.deepEqual(await editor([140, 160, 447, 186], [146, 168, 7, 3]), { x: 140, y: 179, w: 447, h: 167 });
+  assert.deepEqual(await editor([-900, -300, 339, 139], [-894, -292, 7, 3]), { x: -900, y: -281, w: 339, h: 120 });
+});
+
+test("the helper finds no editor in a window whose close button has no frame, or one outside the window or too low for a title bar", { skip: !hasDeveloperTools && "no developer tools", timeout: 300000 }, async () => {
+  const helper = await tools.helperBinary(path.join(__dirname, "..", "device-ui.swift"));
+  for (const button of [[0, 0, 0, 0], [146, 160, 0, 0], [146, 150, 7, 3], [146, 300, 7, 3]]) {
+    await assert.rejects(tools.run(helper, ["editor-frame", 140, 160, 484, 274, ...button]), /No title bar can be told from a close button/);
+  }
+  await assert.rejects(tools.run(helper, ["editor-frame", 140, 160, 484, 274]), /usage: device-ui editor-frame/);
+});
+
 // A PNG's chunk, and a grey PNG `width` x `height` pixels that gives its resolution as
 // `perMetre` pixels, both ways.
 function pngChunk(type, data) {

@@ -26,7 +26,12 @@ custom component is not exposed at all.
    with an Accessibility action, only when its value is not already the state wanted. No pointer
    moves. Exactly one device of that name must be shown, or the harness refuses.
 2. **Find it by its title,** `<device>/<track>`, as exactly one of Live's windows. The editor is
-   the window's one Accessibility group, not counting Live's title bar.
+   all of the window below Live's title bar. The title bar's height is twice the distance from
+   the window's top to the middle of its close button, both read through Accessibility, and a
+   window that shows no such button is refused. The editor is not taken from the Accessibility
+   groups in the window: many plug-ins show none, and in others a group is only part of the
+   editor (`harness/live-notes.md`). A size and points measured from such a group are refused
+   for their size, and are measured again.
 3. **Wake the display and bring Live to the front** before capturing or clicking, since the
    window is on screen only then. After a capture, the app that was in front before comes back
    to the front.
