@@ -784,6 +784,11 @@ JUCE says the mouse was dragged (ADR-0025).
   window's own place throughout, so `video.swift` asks it before it follows a window (macOS 26).
 - A window fades in as it shows again, and one of a plug-in's that Live hid was part black in its
   first pictures. So `video.swift` writes none until 0.5 s after it shows (Live 13.0b32, macOS 26).
+- A window's Accessibility element says it is a dialog (`AXDialog`) while it is minimised, Live's
+  main window too, so `video.js` tells that by its size (Live 13.0b32, macOS 26).
+- `AVAssetWriter` finishes a fragment only as pictures come. A recorder killed 4 s after the last
+  picture left a video of 0.5 s, so `video.swift` writes the last picture again twice a second (macOS
+  26, Intel Mac).
 - macOS lists no display to record while the display sleeps. `video.swift` then says "No display is
   available to record window <id> on" (macOS 26).
 - Each capture that macOS isn't told has stopped makes every later one slower. Its recording

@@ -49,7 +49,7 @@ const machine = {
   wake: () => mac.wakeDisplay(),
   mainWindow: () => liveMainWindow(),
   windows: () => liveWindows(),
-  show: () => showLive(),
+  show: (binary, id) => (id === undefined ? showLive() : tools.run(binary, ["show", String(id)])),
   binary: () => tools.helperBinary(HELPER_SOURCE),
   frontmost: () => mac.frontmostApp(),
   spawn,
@@ -57,32 +57,44 @@ const machine = {
   say: (text) => console.error(text),
 };
 
-// Shows Live's windows that are minimised, and brings it to the front, where alone a plug-in's
-// window shows.
+// Shows Live's main window: the largest of its minimised windows, if any (macOS gives a minimised
+// window the subrole of a dialog, so the size tells it), and Live brought to the front, which
+// shows it again after it was hidden.
 async function showLive() {
   await mac.osascript(`tell application "System Events" to tell process "Live"
+set {main, most} to {missing value, 0}
 repeat with w in windows
-try
-if value of attribute "AXMinimized" of w then set value of attribute "AXMinimized" of w to false
-end try
+if value of attribute "AXMinimized" of w is true then
+set {wide, high} to size of w
+if wide * high > most then set {main, most} to {contents of w, wide * high}
+end if
 end repeat
+if main is not missing value then set value of attribute "AXMinimized" of main to false
 end tell`);
   await mac.activate();
 }
 
-// Finds the window to record with `find`, which resolves with nothing, or rejects saying that Live
-// has none on screen, if it isn't there. Then Live's windows are shown, and it is looked for
-// again for up to 3 s. Resolves with { found, shown }, whether they had to be.
-async function findWindow(find, system) {
-  const look = () => find().catch((error) => {
-    if (!/no window on screen/.test(error.message)) throw error;
-  });
+// Finds the window to record, Live's main one or the one with `id`. One that isn't on screen is shown
+// first, if Live has it, and looked for again for up to 3 s. Resolves with { id, shown }, whether it
+// had to be shown.
+async function findWindow(id, binary, system) {
+  const none = id === undefined ? "Live has no window on screen" : `Live has no window ${id} on screen`;
+  const look = async () => {
+    if (id !== undefined) return (await system.windows()).find((w) => w.id === id);
+    return system.mainWindow().catch((error) => {
+      if (!/no window on screen/.test(error.message)) throw error;
+    });
+  };
   const found = await look();
-  if (found) return { found, shown: false };
-  await system.show();
+  if (found) return { id: found.id, shown: false };
+  await system.show(binary, id).catch((error) => {
+    if (/Live has no window/.test(error.message)) throw new VideoError(none);
+    throw new VideoError(`${none}, and it couldn't be shown: ${error.message}. Showing a minimised one needs Accessibility for the terminal app`, { cause: error });
+  });
   for (const until = Date.now() + system.shownMs; ;) {
     const now = await look();
-    if (now || Date.now() >= until) return { found: now, shown: true };
+    if (now) return { id: now.id, shown: true };
+    if (Date.now() >= until) throw new VideoError(none);
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
 }
@@ -147,11 +159,9 @@ async function recordVideo(file, { window, screen = false, seconds = MAX_SECONDS
   let target = ["screen"];
   let shown = false;
   if (!screen) {
-    const find = window === undefined ? system.mainWindow : async () => (await system.windows()).find((w) => w.id === window);
-    const looked = await findWindow(find, system);
-    if (!looked.found) throw new VideoError(window === undefined ? "Live has no window on screen" : `Live has no window ${window} on screen`);
-    shown = looked.shown;
-    target = ["window", String(looked.found.id)];
+    const found = await findWindow(window, binary, system);
+    shown = found.shown;
+    target = ["window", String(found.id)];
   }
   if (file !== undefined) {
     file = path.resolve(file);

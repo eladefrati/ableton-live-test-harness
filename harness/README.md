@@ -321,14 +321,19 @@ projects whose checks it runs beside it.
 
   - `movedOntoDisplay`: the window was partly off its display, and was moved onto it before the
     recording. `resizedToFit`, `[w, h]` in points, says that it was also made smaller. `putBack`
-    says whether it is back where it was. It isn't when something else moved it meanwhile.
-  - `cut`: it is too large for its display and can't be made smaller, or moved, so the video has
-    only what the display shows.
+    says whether it is back where it was. It isn't when something else moved it meanwhile. With
+    several recordings of the window at once, only the last to end puts it back and says so. A
+    window that outgrew its display during the recording is made smaller and put back too.
+  - `cut`: it is too large for its display and can't be made smaller, or can't be moved onto it, so
+    the video has only what the display shows, or the last picture while that is nothing. A window
+    that no display shows as the recording starts, and that can't be moved, can't be recorded.
   - `followed` and `resized`: how many times it moved or changed size. The video keeps its size, so
     a window that changed is scaled whole into it, with black beside it.
+  - `notFollowed`: macOS refused to record the window where it moved to, and why. The video stays on
+    its last picture.
   - `movedBackOntoDisplay`: how many times it was moved back after it left its display.
-  - `broughtBack` and `hidden`: how many times it was brought back after it was hidden, minimised
-    or on another Space, and for how many seconds it was hidden. The video stays on its last
+  - `broughtBack` and `hidden`: how many times it was told to show again after it was hidden,
+    minimised or on another Space, and for how many seconds it was hidden. The video stays on its last
     picture meanwhile. Bringing it back can bring Live to the front. That is done 3 times at the
     most, one before the recording included, and after that the video stays on its last picture
     until the window shows again.
@@ -660,8 +665,9 @@ projects whose checks it runs beside it.
   - A video of AUDelay's window for 12 s, which the check moves, and which Live hides as another
     app comes to the front. It must say both, show a value set while it was hidden, and have no
     black frame.
-  - Videos of Live's main window, minimised just before one, and with another app's window in
-    full screen during the other. Each must say that the window was brought back.
+  - Videos of Live's main window, minimised just before, asked for by default and by its id, and one
+    with another app's window in full screen meanwhile. Each must say that the window was brought
+    back.
   - Videos of a green window of the check's own (`checks/recorded-window.swift`), each of which must
     be as long as asked, show the window whole, and say what was done to it: one half off its
     display, one larger than its display, one that is and can't be made smaller, one that moves 3
@@ -670,6 +676,16 @@ projects whose checks it runs beside it.
     must be recorded at its new size. One that a single look at it misses, and one that the list
     of windows gives places it isn't at (copies of the helper), must be recorded in full, with
     nothing done to it. One with a child window over its left half must show that too.
+  - More of the green window, for what goes wrong around it, most with copies of the helper changed so
+    that it does: its app never shows it again, or takes 14 s to; it leaves its display again as it is
+    moved back, or can't be moved back; it outgrows its display; macOS refuses to change the part
+    recorded, twice or each time; another window of its app is at the same place; its app doesn't
+    answer Accessibility; its last change comes while the encoder is behind. Each must say what was
+    done, and keep the last good picture.
+  - The green window half off its display, in a recording stopped as it is moved, and in two
+    recordings at once. It must be back where it was.
+  - A video whose recorder is killed after 4 s, with the window standing still. It must be read, and
+    be more than 3 s long.
   - A video whose run is killed after 3 s. Its helper must end within 15 s, with the file
     whole and 3 s long.
 
@@ -686,7 +702,7 @@ projects whose checks it runs beside it.
   save to the captures folder, moved out of its unfinished folder, and say where. The check
   deletes what they saved. The frames are for looking at. With `--out` the videos and frames
   are kept in that folder, and otherwise deleted. The check leaves the transport stopped,
-  and takes about 4 minutes.
+  and takes about 15 minutes.
 - `checks/midi-map.js`: checks `midi.js` (ADR-0018) and the map modes on Auto Filter. It
   opens the `Harness` port, maps Frequency to a CC in MIDI Map Mode (a press through
   `device-ui.js` and a CC), and checks that CCs then move Frequency to its ends and between.

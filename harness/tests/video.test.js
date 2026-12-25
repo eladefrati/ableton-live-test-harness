@@ -53,7 +53,7 @@ function fakeSystem(helper, { release = "25.6.0", windows = [{ id: 7, title: "Se
     wake: async () => { calls.push("wake"); },
     mainWindow: async () => { calls.push("mainWindow"); return { id: 7 }; },
     windows: async () => { calls.push("windows"); return windows; },
-    show: async () => { calls.push("show"); show(windows); },
+    show: async (binary, id) => { calls.push(id === undefined ? "show" : `show ${id}`); show(windows); },
     shownMs: 0,
     binary: async () => { calls.push("binary"); return helper.file; },
     frontmost: async () => "com.example.app",
@@ -153,7 +153,7 @@ test("a window given by id must be one of Live's on screen", async (t) => {
   const helper = fakeHelper(t, RECORDS_UNTIL_SIGINT);
   const system = fakeSystem(helper, { windows: [{ id: 3 }] });
   await assert.rejects(recordVideo(out(helper), { window: 4 }, system), /Live has no window 4 on screen/);
-  assert.deepEqual(system.calls, ["binary", "wake", "windows", "show", "windows"], "Live's windows are shown before it is given up");
+  assert.deepEqual(system.calls, ["binary", "wake", "windows", "show 4", "windows"], "that window is shown before it is given up");
   const video = await recordVideo(out(helper), { window: 3, seconds: 2 }, system);
   assert.deepEqual(helper.args().slice(2), ["window", "3", "2"]);
   await video.stop();
@@ -180,6 +180,10 @@ ${RECORDS_UNTIL_SIGINT}`);
   refused.mainWindow = async () => { throw new Error("not allowed"); };
   await assert.rejects(recordVideo(out(helper), {}, refused), /not allowed/);
   assert.ok(!refused.calls.includes("show"), "another failure shows nothing");
+  const unshown = (why) => recordVideo(out(helper), { window: 9 }, fakeSystem(helper, { windows: [], show: () => { throw new Error(why); } }));
+  await assert.rejects(unshown("video failed: Live has no window 9"), new VideoError("Live has no window 9 on screen"));
+  await assert.rejects(unshown("not allowed"), (error) => error instanceof VideoError
+    && /^Live has no window 9 on screen, and it couldn't be shown: not allowed\. Showing a minimised one needs Accessibility/.test(error.message));
 });
 
 test("the helper is built before the display is woken, and the window looked up after, so a long build can't let it sleep again", async (t) => {
