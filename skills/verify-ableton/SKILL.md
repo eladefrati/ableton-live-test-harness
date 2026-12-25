@@ -247,9 +247,37 @@ videos, and frames taken there with no path come back to this Mac's captures fol
 `remote.sh` names each at its path here. Show the user that path, not the remote's. Ctrl-C
 on `remote.sh` doesn't reach the remote. The run there goes on to its end, and its logs and
 captures come back after the next run. Until it ends, and while any other run goes on,
-`remote.sh` refuses to start one, names the run in its way, and exits with 75. Wait for that
-run to end. For a stopped run's command it also says how to end it. Do that only for a run of
+`remote.sh` refuses to start one, names the run in its way, and exits with 75 ("When the remote
+is taken"). For a stopped run's command it also says how to end it. Do that only for a run of
 your own. Put a build you make on the
 remote, such as a plug-in's, outside `<repo>`, because the next run replaces `<repo>`. Delete
 it when the work is done. The project's builds folder
 must be in the remote's Places, a worktree's too (see "Running on a second Mac" in `harness/README.md`).
+
+### When the remote is taken
+
+Try the remote first, without `--wait`. Only when `remote.sh` exits with 75, naming another
+run:
+
+- **A check that only plays and measures sound**: ask the user whether Live on this Mac is
+  free. If it is, run the check here instead. That is a check that clicks or drags nothing
+  (`device-ui.js`) and works no menu of Live's (a save, a map mode), which brings Live to the
+  front. A plug-in needs a build for this Mac, loaded with `relaunch.js --plugin <name>`, and
+  the builds folder must be in this Mac's Places.
+- **Any other check, or if Live here isn't free**: wait for the remote with `--wait`, in the
+  background. Runs that wait go in the order they asked. Never make a lock of your own, or
+  retry in a loop.
+
+```sh
+~/dev/ableton-live-test-harness/harness/remote.sh --wait <repo> <command...>
+```
+
+Another session's run can go between two of yours, and relaunch Live. So give what must run
+together, such as a relaunch and its check, as one command:
+
+```sh
+~/dev/ableton-live-test-harness/harness/remote.sh --wait <repo> sh -c 'node "$LIVE_HARNESS/relaunch.js" && node tests/live/<check>.js'
+```
+
+The working copies are copied when the run's turn comes, not when it starts to wait. Don't edit
+`<repo>` meanwhile, or wait from a worktree that stays as it is. Stop a wait you no longer need.
